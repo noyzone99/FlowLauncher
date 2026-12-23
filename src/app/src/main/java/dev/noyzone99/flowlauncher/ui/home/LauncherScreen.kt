@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
@@ -309,7 +310,15 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                             },
                         )
                     }
-                    .semantics { onLongClick(resources.getString(R.string.home_menu)) { menuAt = Offset(width / 2, height / 3) * density.density; true } },
+                    .then(
+                        if (folderOpen || flow.open || drawer.open) {
+                            Modifier.clearAndSetSemantics { }
+                        } else {
+                            Modifier.semantics {
+                                onLongClick(resources.getString(R.string.home_menu)) { menuAt = Offset(width / 2, height / 3) * density.density; true }
+                            }
+                        },
+                    ),
             ) {
                 if (palette.content.luminance() > 0.5f) TopScrim(status + 40.dp)
                 EditableNodes(

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -65,7 +66,8 @@ fun FolderPanel(
     val moveOut = remember { MoveOutTarget() }
     moveOut.allowed = canMoveOut
     Column(modifier.padding(horizontal = 20.dp).widthIn(max = 460.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        MoveOutPill(moveOut, Modifier.padding(bottom = 12.dp))
+        // The space is always reserved: the icons must not move when a drag begins.
+        Box(Modifier.height(68.dp), contentAlignment = Alignment.TopCenter) { MoveOutPill(moveOut) }
         Surface(shape = RoundedCornerShape(36.dp), color = colors.surfaceContainerHigh, shadowElevation = 6.dp) {
             Column(Modifier.padding(top = 14.dp, bottom = 10.dp)) {
                 Row(Modifier.padding(start = 12.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
