@@ -93,6 +93,7 @@ fun Modifier.launcherGestures(flow: FlowController, drawer: DrawerState?, zones:
                         try {
                             while (true) {
                                 val drag = awaitChange(down.id) ?: break
+                                if (drag.isConsumed) break
                                 velocity.addPointerInputChange(drag)
                                 panel.dragBy(drag.position.y - last)
                                 last = drag.position.y
@@ -124,6 +125,8 @@ private suspend fun AwaitPointerEventScope.followFlow(flow: FlowController, id: 
     try {
         while (true) {
             val change = awaitChange(id) ?: break
+            // A cancellation by the system arrives as a release that is already consumed.
+            if (change.isConsumed) break
             change.consume()
             // Every historical sample matters to tell an arc from a radial movement.
             change.historical.forEach { flow.move(it.position / density) }

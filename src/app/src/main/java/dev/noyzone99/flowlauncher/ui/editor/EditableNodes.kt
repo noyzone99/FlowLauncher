@@ -299,6 +299,8 @@ fun EditableNodes(
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            // Also true for a cancellation, which arrives as a consumed release.
+                            if (change.isConsumed) break
                             if (!change.pressed) {
                                 change.consume()
                                 val edit = drag.drop(currentMoveOut)
@@ -306,7 +308,6 @@ fun EditableNodes(
                                 finished = true
                                 break
                             }
-                            if (change.isConsumed) break
                             change.consume()
                             drag.move(
                                 point = change.position,

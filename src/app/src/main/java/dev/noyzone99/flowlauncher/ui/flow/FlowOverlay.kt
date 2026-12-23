@@ -201,7 +201,7 @@ private fun FlowNode(controller: FlowController, scene: FlowScene, viewport: Flo
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) {
             // Halo behind the icon: a ring while selected, a full plate when ready to launch.
             Box(
                 Modifier

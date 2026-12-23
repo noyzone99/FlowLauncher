@@ -213,8 +213,8 @@ class FlowScene private constructor(
             val rootCenters = Arcs.fan(
                 roots.size,
                 viewport.width,
-                top = viewport.origin.y - span * 0.49f,
-                bottom = viewport.origin.y - span * 0.23f,
+                top = viewport.origin.y - span * 0.50f,
+                bottom = viewport.origin.y - span * 0.18f,
                 hand = viewport.hand,
                 margin = margin,
             )
@@ -232,7 +232,7 @@ class FlowScene private constructor(
                 val first = viewport.top + viewport.nodeHeight / 2f
                 // Deeper levels leave space for the trunk, but keep the same shape.
                 val limit = trunkCenter.y - viewport.nodeHeight * 1.25f
-                val arch = (limit - first).coerceIn(20f, 180f)
+                val arch = (limit - first).coerceIn(20f, 210f)
                 val centers = Arcs.fan(folder.children.size, viewport.width, first, first + arch, viewport.hand, margin)
                 return folder.children.mapIndexed { i, node -> SceneNode(node, depth, i, role, centers[i]) }
             }
