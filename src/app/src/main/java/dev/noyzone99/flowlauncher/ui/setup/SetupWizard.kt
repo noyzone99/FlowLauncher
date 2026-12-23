@@ -152,6 +152,9 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
             )
         }
 
+        val branch = stringResource(R.string.branch_work)
+        val nested = stringResource(R.string.practice_nested)
+        val practiceRoots = remember(catalog, branch, nested) { practiceTree(catalog, branch, nested) }
         val gesture = step.gesture
         when {
             gesture != null -> {
@@ -184,7 +187,7 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
                 }
             }
             step == WizardStep.Practice -> FlowPractice(
-                roots = remember(catalog) { practiceTree(catalog, context.getString(R.string.branch_work), context.getString(R.string.practice_nested)) },
+                roots = practiceRoots,
                 profile = profile,
                 hand = hand,
                 title = stringResource(R.string.wizard_practice_flow),

@@ -48,6 +48,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
@@ -81,6 +82,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.noyzone99.flowlauncher.R
@@ -95,6 +97,7 @@ import dev.noyzone99.flowlauncher.domain.model.LauncherNode
 import dev.noyzone99.flowlauncher.domain.model.MAX_FAVORITES
 import dev.noyzone99.flowlauncher.domain.model.NodeTree
 import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
+import dev.noyzone99.flowlauncher.domain.widget.WidgetPlacement
 import dev.noyzone99.flowlauncher.platform.SystemIntents
 import dev.noyzone99.flowlauncher.ui.common.LocalCatalog
 import dev.noyzone99.flowlauncher.ui.common.LocalHaptics
@@ -235,6 +238,26 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         }
     }
 
+    fun removeWidget(widget: WidgetPlacement, name: String) {
+        services.store.update { current -> current.copy(widgets = current.widgets.filter { it.id != widget.id }) }
+        selectedWidget = null
+        snackbar.currentSnackbarData?.dismiss()
+        scope.launch {
+            val result = snackbar.showSnackbar(
+                resources.getString(R.string.removed_from_home, name),
+                resources.getString(R.string.undo),
+                duration = SnackbarDuration.Long,
+            )
+            // The instance is released only when it cannot come back; an interrupted wait is cleaned at the next start.
+            val restored = if (result == SnackbarResult.ActionPerformed) {
+                WidgetGrid.place(services.store.config.value?.widgets.orEmpty(), widget)
+            } else {
+                null
+            }
+            if (restored != null) services.store.update { it.copy(widgets = restored) } else widget.appWidgetId?.let(services.widgets::delete)
+        }
+    }
+
     LaunchedEffect(requests) {
         requests.collect { request ->
             closeEverything()
@@ -261,8 +284,9 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         val geometry = remember(width, height, status, navigation, labelHeight, preferences.hand) {
             HomeGeometry(width, height, status.value, navigation.value, labelHeight.value, preferences.hand)
         }
-        remember(geometry, flowRoots, config.gestureProfile, density.density) {
+        DisposableEffect(geometry, flowRoots, config.gestureProfile, density.density) {
             flow.configure(flowRoots, geometry.profile(config.gestureProfile, density.density), geometry.corner, geometry.viewport())
+            onDispose { }
         }
         val placed = remember(geometry, favorites.size) { geometry.favorites(favorites.size) }
         val slots = remember(placed, density) {
@@ -454,19 +478,18 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + fadeOut(),
         ) {
             val selected = config.widgets.firstOrNull { it.id == selectedWidget }
+            val name = when {
+                selected == null -> stringResource(R.string.edit_widgets)
+                selected.appWidgetId == null -> stringResource(R.string.widget_clock)
+                else -> services.widgets.info(selected.appWidgetId)?.loadLabel(context.packageManager) ?: stringResource(R.string.widget)
+            }
             EditPanel(
-                title = when {
-                    selected == null -> stringResource(R.string.edit_widgets)
-                    selected.appWidgetId == null -> stringResource(R.string.widget_clock)
-                    else -> services.widgets.info(selected.appWidgetId)?.loadLabel(context.packageManager) ?: stringResource(R.string.widget)
-                },
+                title = name,
                 subtitle = stringResource(if (selected == null) R.string.widgets_hint else R.string.widget_selected_hint),
                 actions = listOf(
                     PanelAction(PanelIcons.Add, stringResource(R.string.widget_add)) { pickingWidget = true },
                     PanelAction(PanelIcons.Remove, stringResource(R.string.remove), selected != null) {
-                        services.store.update { current -> current.copy(widgets = current.widgets.filter { it.id != selected?.id }) }
-                        selected?.appWidgetId?.let(services.widgets::delete)
-                        selectedWidget = null
+                        selected?.let { removeWidget(it, name) }
                     },
                 ),
                 onDone = ::leaveEditing,
@@ -654,10 +677,9 @@ private fun HomeMenu(
     onWallpaper: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    val density = LocalDensity.current
     var anchor by remember { mutableStateOf(Offset.Zero) }
     if (position != null) anchor = position
-    Box(with(density) { Modifier.absoluteOffset(anchor.x.toDp(), anchor.y.toDp()) }.size(1.dp)) {
+    Box(Modifier.absoluteOffset { anchor.round() }.size(1.dp)) {
         DropdownMenu(position != null, onDismiss, shape = MaterialTheme.shapes.large) {
             @Composable
             fun Item(text: Int, icon: ImageVector, action: () -> Unit) = DropdownMenuItem(

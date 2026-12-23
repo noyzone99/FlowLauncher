@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -58,8 +59,9 @@ fun FlowPractice(
             val geometry = remember(maxWidth, maxHeight, status, navigation, labelHeight, hand) {
                 HomeGeometry(maxWidth.value, maxHeight.value, status.value, navigation.value, labelHeight.value, hand)
             }
-            remember(geometry, roots, profile, density) {
+            DisposableEffect(geometry, roots, profile, density) {
                 flow.configure(roots, geometry.profile(profile, density), geometry.corner, geometry.viewport())
+                onDispose { }
             }
             Box(
                 Modifier.fillMaxSize()

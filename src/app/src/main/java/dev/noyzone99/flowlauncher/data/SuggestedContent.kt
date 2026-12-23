@@ -5,9 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.MediaStore
+import androidx.core.net.toUri
 import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.domain.model.AppShortcut
 import dev.noyzone99.flowlauncher.domain.model.Folder
@@ -21,11 +21,11 @@ class SuggestedContent(private val context: Context, private val catalog: Catalo
     private val ownApps = catalog.apps.filterNot { it.otherProfile }
 
     private val dialer = resolve(Intent(Intent.ACTION_DIAL))
-    private val messages = resolve(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))
-    private val browser = resolve(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")))
+    private val messages = resolve(Intent(Intent.ACTION_SENDTO, "smsto:".toUri()))
+    private val browser = resolve(Intent(Intent.ACTION_VIEW, "https://example.com".toUri()))
     private val camera = resolve(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
-    private val mail = resolve(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")))
-    private val maps = resolve(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0")))
+    private val mail = resolve(Intent(Intent.ACTION_SENDTO, "mailto:".toUri()))
+    private val maps = resolve(Intent(Intent.ACTION_VIEW, "geo:0,0".toUri()))
     private val alarms = resolve(Intent(AlarmClock.ACTION_SHOW_ALARMS))
     private val search = resolve(Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH))
 
