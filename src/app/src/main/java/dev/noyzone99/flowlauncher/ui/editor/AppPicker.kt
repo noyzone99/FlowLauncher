@@ -101,7 +101,8 @@ fun AppPicker(
                 Text(title, style = MaterialTheme.typography.headlineSmallEmphasized)
                 if (!immediate) {
                     Text(
-                        pluralStringResource(R.plurals.picker_capacity, capacity, selected.size, capacity),
+                        if (capacity < catalog.apps.size) pluralStringResource(R.plurals.picker_capacity, capacity, selected.size, capacity)
+                        else pluralStringResource(R.plurals.picker_selected, selected.size, selected.size),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
