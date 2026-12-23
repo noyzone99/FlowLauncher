@@ -245,7 +245,7 @@ private fun AppRow(
 
 @Composable
 private fun AppMenu(expanded: Boolean, onDismiss: () -> Unit, onInfo: () -> Unit, onAddToHome: (() -> Unit)?) {
-    DropdownMenu(expanded, onDismiss, shape = RoundedCornerShape(20.dp), offset = DpOffset(72.dp, 0.dp)) {
+    DropdownMenu(expanded, onDismiss, shape = RoundedCornerShape(20.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, offset = DpOffset(72.dp, 0.dp)) {
         if (onAddToHome != null) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.add_to_home)) },
