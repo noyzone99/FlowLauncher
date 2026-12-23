@@ -1,0 +1,261 @@
+package dev.noyzone99.flowlauncher.domain.layout
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.lerp
+import dev.noyzone99.flowlauncher.domain.gesture.FlowHighlight
+import dev.noyzone99.flowlauncher.domain.gesture.toRad
+import dev.noyzone99.flowlauncher.domain.model.Folder
+import dev.noyzone99.flowlauncher.domain.model.Hand
+import dev.noyzone99.flowlauncher.domain.model.LauncherNode
+import dev.noyzone99.flowlauncher.domain.model.NodeTree
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import androidx.compose.ui.util.lerp as lerpFloat
+
+/** Space available to the Flow, in dp. */
+data class FlowViewport(
+    val width: Float,
+    /** First usable y below the heading. */
+    val top: Float,
+    /** Center of the Flow origin. */
+    val origin: Offset,
+    val hand: Hand,
+    val iconSize: Float,
+    val nodeHeight: Float,
+)
+
+data class ScenePlacement(val center: Offset, val scale: Float, val alpha: Float)
+
+enum class EdgeEmphasis { Idle, Path, Highlighted }
+
+data class SceneEdge(val curve: FlowCurve, val emphasis: EdgeEmphasis, val alpha: Float)
+
+data class SceneNode(
+    val node: LauncherNode,
+    /** Level of the element and its position among siblings; together they match [FlowHighlight]. */
+    val depth: Int,
+    val index: Int,
+    val role: Role,
+    val center: Offset,
+) {
+    enum class Role {
+        /** First level, unfolding from the seed. */
+        Root,
+
+        /** Element of the deepest level in the scene. */
+        Leaf,
+
+        /** Previous level, leaving room to the one being opened. */
+        Outgoing,
+
+        /** Open folder that moves from its arc to the compact position on the trunk. */
+        Trunk,
+
+        /** Folder that occupied the trunk before [Trunk]. */
+        OutgoingTrunk,
+    }
+
+    /** Stable across scenes, so a node keeps its identity while it changes role. */
+    val key: String get() = "$depth/${node.key}"
+}
+
+/**
+ * Geometry of the active path. The scene is built once per path; every frame only interpolates it
+ * with `fold` (Home to Flow) and `child` (deepest branch), so all transitions can be reversed.
+ */
+class FlowScene private constructor(
+    private val viewport: FlowViewport,
+    private val seeds: List<Offset>,
+    val nodes: List<SceneNode>,
+    private val activeRoot: SceneNode?,
+    private val trunk: SceneNode?,
+    private val trunkFrom: Offset?,
+    private val junction: Offset?,
+) {
+    fun place(node: SceneNode, fold: Float, child: Float): ScenePlacement {
+        val e = easeRoot(fold)
+        val q = easeChild(child)
+        return when (node.role) {
+            SceneNode.Role.Root -> {
+                val seed = seeds[node.index]
+                val dimmed = activeRoot != null && activeRoot !== node
+                val dim = if (!dimmed) 0f else if (trunk == null) q else 1f
+                ScenePlacement(
+                    center = lerp(viewport.origin + seed, node.center, e),
+                    scale = lerpFloat(0.20f, 1f, e) * lerpFloat(1f, 0.88f, dim),
+                    alpha = reveal(e) * lerpFloat(1f, 0.55f, dim),
+                )
+            }
+            SceneNode.Role.Leaf -> ScenePlacement(
+                center = lerp(branchBase(e, q), node.center, q),
+                scale = lerpFloat(0.20f, 1f, q),
+                alpha = reveal(q) * reveal(e),
+            )
+            SceneNode.Role.Outgoing -> ScenePlacement(
+                center = node.center,
+                scale = lerpFloat(1f, 0.85f, q),
+                alpha = (1f - q * 1.6f).coerceIn(0f, 1f) * reveal(e),
+            )
+            SceneNode.Role.Trunk -> ScenePlacement(
+                center = lerp(trunkFrom!!, node.center, q),
+                scale = lerpFloat(1f, TRUNK_SCALE, q),
+                alpha = reveal(e),
+            )
+            SceneNode.Role.OutgoingTrunk -> ScenePlacement(
+                center = node.center,
+                scale = TRUNK_SCALE,
+                alpha = (1f - q * 1.6f).coerceIn(0f, 1f) * reveal(e),
+            )
+        }
+    }
+
+    fun edges(fold: Float, child: Float, highlight: FlowHighlight?): List<SceneEdge> {
+        val e = easeRoot(fold)
+        val q = easeChild(child)
+        val half = viewport.nodeHeight / 2f
+        val result = mutableListOf<SceneEdge>()
+
+        fun add(start: Offset, end: Offset, emphasis: EdgeEmphasis, alpha: Float) {
+            if (alpha > 0.01f && end.y < start.y - 1f) result += SceneEdge(FlowCurve.between(start, end), emphasis, alpha)
+        }
+
+        fun emphasis(node: SceneNode, otherwise: EdgeEmphasis) =
+            if (highlight?.depth == node.depth && highlight.index == node.index) EdgeEmphasis.Highlighted else otherwise
+
+        val rootStart = viewport.origin - Offset(0f, 7f * e)
+        for (node in nodes.filter { it.role == SceneNode.Role.Root }) {
+            val onPath = node === activeRoot
+            val end = place(node, fold, child).center + Offset(0f, half * e)
+            val idleAlpha = if (activeRoot == null) 0.62f else if (trunk == null) lerpFloat(0.62f, 0.28f, q) else 0.28f
+            val kind = if (onPath) EdgeEmphasis.Path else emphasis(node, EdgeEmphasis.Idle)
+            add(rootStart, end, kind, if (kind == EdgeEmphasis.Idle) idleAlpha else 1f)
+        }
+
+        val root = activeRoot ?: return result
+        val rootTop = root.center - Offset(0f, half * e)
+        val outgoing = nodes.filter { it.role == SceneNode.Role.Outgoing }
+        val fading = (1f - q * 1.6f).coerceIn(0f, 1f)
+
+        if (trunk == null) {
+            add(rootTop, branchBase(e, q), EdgeEmphasis.Path, q)
+        } else {
+            val trunkPlace = place(trunk, fold, child)
+            val trunkBottom = trunkPlace.center + Offset(0f, half * trunkPlace.scale)
+            val previous = nodes.firstOrNull { it.role == SceneNode.Role.OutgoingTrunk }
+            val outgoingBase = previous?.let { it.center - Offset(0f, half * TRUNK_SCALE) } ?: junction!!
+            if (previous != null) {
+                add(rootTop, previous.center + Offset(0f, half * TRUNK_SCALE), EdgeEmphasis.Path, fading)
+            } else {
+                add(rootTop, outgoingBase, EdgeEmphasis.Path, fading)
+            }
+            for (node in outgoing) {
+                add(outgoingBase, node.center + Offset(0f, half), EdgeEmphasis.Idle, 0.62f * fading)
+            }
+            // The link of the opened folder straightens into the trunk while the folder moves down.
+            val start = lerp(outgoingBase, rootTop, q)
+            add(start, trunkBottom, EdgeEmphasis.Path, 1f)
+        }
+        val base = branchBase(e, q)
+        for (node in nodes.filter { it.role == SceneNode.Role.Leaf }) {
+            val kind = emphasis(node, EdgeEmphasis.Idle)
+            val alpha = if (kind == EdgeEmphasis.Highlighted) 1f else 0.62f
+            add(base, place(node, fold, child).center + Offset(0f, half * q), kind, alpha * q)
+        }
+        return result
+    }
+
+    /** Point the deepest level unfolds from. */
+    private fun branchBase(e: Float, q: Float): Offset {
+        val root = activeRoot ?: return viewport.origin
+        trunk?.let {
+            val center = lerp(trunkFrom!!, it.center, q)
+            return center - Offset(0f, viewport.nodeHeight / 2f * lerpFloat(1f, TRUNK_SCALE, q))
+        }
+        return lerp(root.center - Offset(0f, 24f * e), junction!!, q)
+    }
+
+    /** Topmost selectable element whose touch area contains [point], for direct taps. */
+    fun hit(point: Offset, depth: Int): Int? {
+        val halfWidth = maxOf(24f, viewport.iconSize / 2f + 4f)
+        val halfHeight = viewport.nodeHeight / 2f + 2f
+        return nodes.filter { it.depth == depth && it.role.selectable }
+            .filter { abs(point.x - it.center.x) <= halfWidth && abs(point.y - it.center.y) <= halfHeight }
+            .minByOrNull { (it.center - point).getDistance() }
+            ?.index
+    }
+
+    companion object {
+        const val TRUNK_SCALE = 0.76f
+        private const val SEED_RADIUS = 31f
+
+        private val SceneNode.Role.selectable
+            get() = this == SceneNode.Role.Root || this == SceneNode.Role.Leaf
+
+        private fun easeRoot(fold: Float) = 1f - (1f - fold.coerceIn(0f, 1f)).pow(1.55f)
+        private fun easeChild(child: Float) = 1f - (1f - child.coerceIn(0f, 1f)).pow(1.5f)
+        private fun reveal(part: Float) = ((part - 0.12f) / 0.65f).coerceIn(0f, 1f)
+
+        /** Tips of the branched seed, tilted towards the area where the first level appears. */
+        fun seedOffsets(count: Int, hand: Hand, radius: Float = SEED_RADIUS): List<Offset> {
+            val middle = if (hand == Hand.Left) -45f else -135f
+            val spread = if (count <= 1) 0f else 86f
+            return List(count) { index ->
+                val angle = (middle + if (count <= 1) 0f else index * spread / (count - 1) - spread / 2f).toRad()
+                Offset(cos(angle) * radius, sin(angle) * radius)
+            }
+        }
+
+        fun build(roots: List<LauncherNode>, path: List<String>, viewport: FlowViewport): FlowScene {
+            val span = maxOf(210f, viewport.origin.y - viewport.top)
+            val margin = viewport.iconSize / 2f + 9f
+            val rootCenters = Arcs.fan(
+                roots.size,
+                viewport.width,
+                top = viewport.origin.y - span * 0.49f,
+                bottom = viewport.origin.y - span * 0.23f,
+                hand = viewport.hand,
+                margin = margin,
+            )
+            val rootNodes = roots.mapIndexed { i, node -> SceneNode(node, 0, i, SceneNode.Role.Root, rootCenters[i]) }
+            val folders = NodeTree.foldersOn(roots, path)
+            val seeds = seedOffsets(roots.size, viewport.hand)
+            val activeRoot = folders.firstOrNull()?.let { open -> rootNodes.first { it.node === open } }
+                ?: return FlowScene(viewport, seeds, rootNodes, null, null, null, null)
+
+            val rootTop = rootCenters.minOf { it.y }
+            val trunkCenter = Offset(activeRoot.center.x, rootTop - viewport.nodeHeight * 1.12f)
+            val junction = Offset(activeRoot.center.x, rootTop - viewport.nodeHeight * 0.65f)
+
+            fun level(folder: Folder, depth: Int, role: SceneNode.Role): List<SceneNode> {
+                val first = viewport.top + viewport.nodeHeight / 2f
+                // Deeper levels leave space for the trunk, but keep the same shape.
+                val limit = trunkCenter.y - viewport.nodeHeight * 1.25f
+                val arch = (limit - first).coerceIn(20f, 180f)
+                val centers = Arcs.fan(folder.children.size, viewport.width, first, first + arch, viewport.hand, margin)
+                return folder.children.mapIndexed { i, node -> SceneNode(node, depth, i, role, centers[i]) }
+            }
+
+            val leaves = level(folders.last(), folders.size, SceneNode.Role.Leaf)
+            if (folders.size == 1) {
+                return FlowScene(viewport, seeds, rootNodes + leaves, activeRoot, null, null, junction)
+            }
+            val previous = level(folders[folders.size - 2], folders.size - 1, SceneNode.Role.Outgoing)
+            val opened = previous.first { it.node === folders.last() }
+            val trunk = opened.copy(role = SceneNode.Role.Trunk, center = trunkCenter)
+            val oldTrunk = folders.getOrNull(folders.size - 2)?.takeIf { folders.size > 2 }?.let {
+                SceneNode(it, folders.size - 2, 0, SceneNode.Role.OutgoingTrunk, trunkCenter)
+            }
+            return FlowScene(
+                viewport = viewport,
+                seeds = seeds,
+                nodes = rootNodes + previous.filter { it !== opened } + listOfNotNull(oldTrunk) + trunk + leaves,
+                activeRoot = activeRoot,
+                trunk = trunk,
+                trunkFrom = opened.center,
+                junction = junction,
+            )
+        }
+    }
+}
