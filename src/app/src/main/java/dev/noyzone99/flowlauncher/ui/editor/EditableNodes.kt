@@ -11,7 +11,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.size
@@ -44,7 +43,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
@@ -279,7 +280,7 @@ fun EditableNodes(
                     val node = currentNodes[index]
                     pressed = index
                     try {
-                        val up = withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
+                        val up = withTimeout(viewConfiguration.longPressTimeoutMillis) { awaitTap(down) }
                         if (up != null) {
                             up.consume()
                             drag.slotOf(index)?.let { currentActions.onTap(node, windowBounds(it)) }
@@ -340,6 +341,15 @@ fun EditableNodes(
     }
 }
 
+/** The release of a still finger, or null when it moves away or someone else takes the touch. */
+private suspend fun AwaitPointerEventScope.awaitTap(down: PointerInputChange): PointerInputChange? {
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return null
+        if (change.isConsumed || (change.position - down.position).getDistance() > viewConfiguration.touchSlop) return null
+        if (!change.pressed) return change
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun EditableNode(
@@ -396,7 +406,6 @@ private fun EditableNode(
                     val scale = (1f + 0.10f * lift - 0.07f * press) * (1f - 0.28f * shrink)
                     scaleX = scale
                     scaleY = scale
-                    alpha = 1f - 0.12f * lift
                     transformOrigin = TransformOrigin(0.5f, iconSize.toPx() / 2f / size.height)
                 }
                 .clearAndSetSemantics {
@@ -420,7 +429,7 @@ private fun EditableNode(
                 Modifier
                     .size(iconSize)
                     .graphicsLayer {
-                        alpha = ring.coerceIn(0f, 1f)
+                        alpha = (ring * 1.7f).coerceIn(0f, 1f)
                         scaleX = 1f + 0.22f * ring
                         scaleY = 1f + 0.22f * ring
                     }

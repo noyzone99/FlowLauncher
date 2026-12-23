@@ -358,7 +358,14 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                 )
             }
 
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (flow.state.fold * 0.9f).coerceIn(0f, 0.9f) }.background(colors.surfaceContainer))
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    // An open Flow keeps every touch away from the Home, even outside its own area.
+                    .then(if (flow.visible) Modifier.pointerInput(Unit) { } else Modifier)
+                    .graphicsLayer { alpha = (flow.state.fold * 0.92f).coerceIn(0f, 0.92f) }
+                    .background(colors.surfaceContainer),
+            )
             FlowGraph(
                 flow,
                 Modifier.graphicsLayer { alpha = 1f - (drawer.progress * 2f).coerceIn(0f, 1f) },

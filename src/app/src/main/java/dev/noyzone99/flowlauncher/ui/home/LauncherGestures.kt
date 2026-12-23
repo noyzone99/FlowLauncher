@@ -64,16 +64,21 @@ fun Modifier.launcherGestures(flow: FlowController, drawer: DrawerState?, zones:
             if (currentZones?.ownedByWidget(start) == true) return@awaitEachGesture
             val flowAllowed = currentZones?.reservedToDrawer(start) != true
             val velocity = VelocityTracker().apply { addPointerInputChange(down) }
+            var still = true
+            val longPress = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+            var now = down.uptimeMillis
             while (true) {
-                val change = awaitChange(down.id) ?: return@awaitEachGesture
-                if (!change.pressed || change.isConsumed) return@awaitEachGesture
+                // A still finger is a long press, which belongs to the elements.
+                val change = if (still) {
+                    withTimeoutOrNull((longPress - now).coerceAtLeast(1)) { awaitChange(down.id) }
+                } else {
+                    awaitChange(down.id)
+                }
+                if (change == null || !change.pressed || change.isConsumed) return@awaitEachGesture
+                now = change.uptimeMillis
                 velocity.addPointerInputChange(change)
                 val current = change.position / density
-                val travelled = (change.position - down.position).getDistance()
-                // A still finger is a long press, which belongs to the elements.
-                if (travelled < slop && change.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) {
-                    return@awaitEachGesture
-                }
+                if ((change.position - down.position).getDistance() > slop) still = false
                 when (HomeArbiter.classify(flow.profile, flow.corner, start, current, flowAllowed)) {
                     HomeIntent.Undecided -> Unit
                     HomeIntent.None -> return@awaitEachGesture
