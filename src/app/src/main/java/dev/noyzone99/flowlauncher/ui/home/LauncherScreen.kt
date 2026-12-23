@@ -287,7 +287,8 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             Modifier
                 .fillMaxSize()
                 .launcherGestures(flow, drawer, zones, enabled = mode == HomeMode.Normal && !folderOpen && !drawer.visible && menuAt == null)
-                .dominantEdgeExclusion(preferences.hand, geometry.bottom),
+                // While editing the whole allowance goes to the handles of the widgets.
+                .then(if (mode == HomeMode.Normal) Modifier.dominantEdgeExclusion(preferences.hand, geometry.bottom) else Modifier),
         ) {
             // Home: it steps back while the Flow or the app list come forward.
             Box(

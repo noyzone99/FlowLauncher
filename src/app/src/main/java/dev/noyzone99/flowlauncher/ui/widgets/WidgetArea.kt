@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -196,63 +197,67 @@ private fun WidgetFrame(
                 contentDescription = name
                 if (!editing) onLongClick(editLabel) { onEditRequest(); true }
             }
-            .onGloballyPositioned { coordinates = it }
-            // The Initial pass comes before the hosted view, which receives a cancellation if the drag wins.
-            .pointerInput(cells) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val start = onScreen(down.position)
-                    if (isEditing) {
-                        select()
-                    } else {
-                        val interrupted = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coordinates = it }
+                // The Initial pass comes before the hosted view, which receives a cancellation if the drag wins.
+                .pointerInput(cells) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val start = onScreen(down.position)
+                        if (isEditing) {
+                            select()
+                        } else {
+                            val interrupted = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                while (true) {
+                                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                                    if (change == null || !change.pressed || change.isConsumed ||
+                                        (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                                    ) {
+                                        break
+                                    }
+                                }
+                                true
+                            }
+                            if (interrupted == true) return@awaitEachGesture
+                            haptics.longPress()
+                            requestEdit()
+                        }
+                        var last: WidgetPlacement? = null
+                        var completed = false
+                        try {
                             while (true) {
-                                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
-                                if (change == null || !change.pressed || change.isConsumed ||
-                                    (change.position - down.position).getDistance() > viewConfiguration.touchSlop
-                                ) {
+                                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.isConsumed) break
+                                change.consume()
+                                if (!change.pressed) {
+                                    completed = true
                                     break
                                 }
+                                val travelled = onScreen(change.position) - start
+                                if (drag == null && travelled.getDistance() < viewConfiguration.touchSlop) continue
+                                drag = travelled
+                                val desired = origin.copy(
+                                    x = (origin.x + cells.columns(travelled.x)).coerceIn(0, WidgetGrid.COLUMNS - origin.w),
+                                    y = (origin.y + cells.rows(travelled.y)).coerceIn(0, WidgetGrid.ROWS - origin.h),
+                                )
+                                if (desired != last) {
+                                    if (last != null) haptics.tick()
+                                    last = desired
+                                    preview(desired)
+                                }
                             }
-                            true
+                        } finally {
+                            val moved = drag
+                            drag = null
+                            if (completed && moved != null) drop() else cancel()
                         }
-                        if (interrupted == true) return@awaitEachGesture
-                        haptics.longPress()
-                        requestEdit()
                     }
-                    var last: WidgetPlacement? = null
-                    var completed = false
-                    try {
-                        while (true) {
-                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.isConsumed) break
-                            change.consume()
-                            if (!change.pressed) {
-                                completed = true
-                                break
-                            }
-                            val travelled = onScreen(change.position) - start
-                            if (drag == null && travelled.getDistance() < viewConfiguration.touchSlop) continue
-                            drag = travelled
-                            val desired = origin.copy(
-                                x = (origin.x + cells.columns(travelled.x)).coerceIn(0, WidgetGrid.COLUMNS - origin.w),
-                                y = (origin.y + cells.rows(travelled.y)).coerceIn(0, WidgetGrid.ROWS - origin.h),
-                            )
-                            if (desired != last) {
-                                if (last != null) haptics.tick()
-                                last = desired
-                                preview(desired)
-                            }
-                        }
-                    } finally {
-                        val moved = drag
-                        drag = null
-                        if (completed && moved != null) drop() else cancel()
-                    }
-                }
-            },
-    ) {
-        content()
+                },
+        ) { content() }
+        // Above the content and not inside it, or the drag of the widget would take the touches of the handles.
         if (selected) ResizeFrame(widget, origin, cells, onPreview, onDrop, onCancel)
     }
 }
@@ -302,6 +307,8 @@ private fun ResizeHandle(
         modifier
             .absoluteOffset((outside.x * 10).dp, (outside.y * 10).dp)
             .size(44.dp)
+            // The side handles sit where the system listens for the back gesture.
+            .systemGestureExclusion()
             .pointerInput(edge, cells) {
                 var travelled = Offset.Zero
                 var applied: WidgetPlacement? = null
