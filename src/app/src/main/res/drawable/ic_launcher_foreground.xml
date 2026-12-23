@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Branched seed of the Flow, leaning out of its corner. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M71,71C71,58 41,62 38.500,49.500M71,71C71,52 53,55 50,38M71,71C71,56 67,52 66,35"
+        android:strokeWidth="4.500"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <path android:fillColor="#FFFFFF" android:pathData="M71,71m-6.500,0a6.500,6.500 0,1 1,13 0a6.500,6.500 0,1 1,-13 0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M38,47m-5.500,0a5.500,5.500 0,1 1,11 0a5.500,5.500 0,1 1,-11 0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M49.500,36m-5.500,0a5.500,5.500 0,1 1,11 0a5.500,5.500 0,1 1,-11 0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M66,33m-5.500,0a5.500,5.500 0,1 1,11 0a5.500,5.500 0,1 1,-11 0" />
+</vector>
