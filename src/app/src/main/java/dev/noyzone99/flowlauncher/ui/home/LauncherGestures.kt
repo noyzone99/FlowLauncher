@@ -1,0 +1,140 @@
+package dev.noyzone99.flowlauncher.ui.home
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import dev.noyzone99.flowlauncher.domain.gesture.FlowTarget
+import dev.noyzone99.flowlauncher.domain.gesture.HomeArbiter
+import dev.noyzone99.flowlauncher.domain.gesture.HomeIntent
+import dev.noyzone99.flowlauncher.ui.drawer.DrawerState
+import dev.noyzone99.flowlauncher.ui.flow.FlowController
+
+/** Areas of the Home where a touch has a different owner. Points are in dp. */
+interface HomeZones {
+    /** The hosted widgets keep their own gestures. */
+    fun ownedByWidget(point: Offset): Boolean
+
+    /** The lower center belongs to the app list even when it is within reach of the Flow. */
+    fun reservedToDrawer(point: Offset): Boolean
+}
+
+/**
+ * Single recognizer of Home and Flow. It observes touches before the elements below, which keep
+ * working until the movement proves to be a gesture of the launcher; then they are cancelled.
+ */
+@Composable
+fun Modifier.launcherGestures(flow: FlowController, drawer: DrawerState?, zones: HomeZones?, enabled: Boolean): Modifier {
+    val isEnabled by rememberUpdatedState(enabled)
+    val currentZones by rememberUpdatedState(zones)
+    return pointerInput(flow, drawer) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!isEnabled) return@awaitEachGesture
+            val start = down.position / density
+            val slop = viewConfiguration.touchSlop
+
+            if (flow.open) {
+                val target = flow.targetAt(start)
+                if (flow.isControl(start)) {
+                    // A tap goes to the control, a movement from the same point is still a gesture.
+                    while (true) {
+                        val change = awaitChange(down.id) ?: return@awaitEachGesture
+                        if (!change.pressed) return@awaitEachGesture
+                        if ((change.position - down.position).getDistance() > slop) break
+                    }
+                }
+                if (flow.down(start, down.uptimeMillis, target)) {
+                    if (!flow.isControl(start)) down.consume()
+                    followFlow(flow, down.id)
+                }
+                return@awaitEachGesture
+            }
+
+            if (currentZones?.ownedByWidget(start) == true) return@awaitEachGesture
+            val flowAllowed = currentZones?.reservedToDrawer(start) != true
+            val velocity = VelocityTracker().apply { addPointerInputChange(down) }
+            while (true) {
+                val change = awaitChange(down.id) ?: return@awaitEachGesture
+                if (!change.pressed || change.isConsumed) return@awaitEachGesture
+                velocity.addPointerInputChange(change)
+                val current = change.position / density
+                val travelled = (change.position - down.position).getDistance()
+                // A still finger is a long press, which belongs to the elements.
+                if (travelled < slop && change.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) {
+                    return@awaitEachGesture
+                }
+                when (HomeArbiter.classify(flow.profile, flow.corner, start, current, flowAllowed)) {
+                    HomeIntent.Undecided -> Unit
+                    HomeIntent.None -> return@awaitEachGesture
+                    HomeIntent.Flow -> {
+                        change.consume()
+                        if (flow.down(start, down.uptimeMillis, FlowTarget.Surface)) {
+                            flow.move(current)
+                            followFlow(flow, down.id)
+                        }
+                        return@awaitEachGesture
+                    }
+                    HomeIntent.Drawer -> {
+                        val panel = drawer ?: return@awaitEachGesture
+                        change.consume()
+                        var last = change.position.y
+                        var released = false
+                        try {
+                            while (true) {
+                                val drag = awaitChange(down.id) ?: break
+                                velocity.addPointerInputChange(drag)
+                                panel.dragBy(drag.position.y - last)
+                                last = drag.position.y
+                                drag.consume()
+                                if (!drag.pressed) {
+                                    released = true
+                                    panel.release(velocity.calculateVelocity().y)
+                                    break
+                                }
+                            }
+                        } finally {
+                            if (!released) panel.close()
+                        }
+                        return@awaitEachGesture
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Next state of a finger, observed before the elements below; null once it is gone. */
+private suspend fun AwaitPointerEventScope.awaitChange(id: PointerId): PointerInputChange? =
+    awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id }
+
+/** From here on the touch belongs to the Flow, until release or cancellation. */
+private suspend fun AwaitPointerEventScope.followFlow(flow: FlowController, id: PointerId) {
+    var released = false
+    try {
+        while (true) {
+            val change = awaitChange(id) ?: break
+            change.consume()
+            // Every historical sample matters to tell an arc from a radial movement.
+            change.historical.forEach { flow.move(it.position / density) }
+            flow.move(change.position / density)
+            if (!change.pressed) {
+                released = true
+                flow.up(change.position / density, change.uptimeMillis)
+                break
+            }
+        }
+    } finally {
+        if (!released) flow.cancel()
+    }
+}
