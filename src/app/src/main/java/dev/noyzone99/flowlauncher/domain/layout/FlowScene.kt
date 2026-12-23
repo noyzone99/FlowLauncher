@@ -209,7 +209,7 @@ class FlowScene private constructor(
 
         fun build(roots: List<LauncherNode>, path: List<String>, viewport: FlowViewport): FlowScene {
             val span = maxOf(210f, viewport.origin.y - viewport.top)
-            val margin = viewport.iconSize / 2f + 9f
+            val margin = viewport.iconSize / 2f + 13f
             val rootCenters = Arcs.fan(
                 roots.size,
                 viewport.width,

@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -471,9 +472,11 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             selectedWidget = widget.id.takeIf { updated != null }
             updated != null
         }
+        var panelHeight by remember { mutableStateOf(0.dp) }
         AnimatedVisibility(
             visible = mode == HomeMode.EditWidgets,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp)
+                .onSizeChanged { panelHeight = with(density) { it.height.toDp() } },
             enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(),
             exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + fadeOut(),
         ) {
@@ -544,7 +547,8 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
 
         SnackbarHost(
             snackbar,
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 8.dp),
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
+                .padding(bottom = if (mode == HomeMode.EditWidgets) panelHeight + 20.dp else 8.dp),
         )
 
         picker?.let { request ->
