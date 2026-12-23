@@ -47,9 +47,11 @@ fun ClockWidget(interactive: Boolean, modifier: Modifier = Modifier) {
     val now by rememberCurrentTime()
     val hours24 = DateFormat.is24HourFormat(context)
     val time = remember(locale, hours24) { DateTimeFormatter.ofPattern(if (hours24) "HH:mm" else "h:mm", locale) }
-    val date = remember(locale) { DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale) }
+    val dates = remember(locale) {
+        listOf("EEEEdMMMM", "EEEdMMM").map { DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, it), locale) }
+    }
     val timeText = now.format(time)
-    val dateText = now.format(date).replaceFirstChar { it.titlecase(locale) }
+    val (longDate, shortDate) = dates.map { format -> now.format(format).replaceFirstChar { it.titlecase(locale) } }
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
         val dateStyle = MaterialTheme.typography.titleMedium.withShadow(palette.shadow)
@@ -66,6 +68,10 @@ fun ClockWidget(interactive: Boolean, modifier: Modifier = Modifier) {
             val scale = minOf((constraints.maxWidth - with(density) { 32.dp.toPx() }) / measured.width, room / measured.height)
             val size = (100f * scale).coerceIn(24f, 104f / density.fontScale)
             base.copy(fontSize = size.sp, lineHeight = size.sp)
+        }
+        val dateText = remember(constraints, longDate, shortDate, density, dateStyle) {
+            val room = constraints.maxWidth - with(density) { 32.dp.toPx() }
+            if (measurer.measure(longDate, dateStyle, softWrap = false).size.width <= room) longDate else shortDate
         }
         Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.Center) {
             Text(
