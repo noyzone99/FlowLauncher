@@ -1,0 +1,70 @@
+package dev.noyzone99.flowlauncher.domain.model
+
+import dev.noyzone99.flowlauncher.domain.gesture.GestureProfile
+import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
+import dev.noyzone99.flowlauncher.domain.widget.WidgetPlacement
+import kotlinx.serialization.Serializable
+
+const val CONFIG_SCHEMA_VERSION = 1
+
+@Serializable
+enum class Hand { Left, Right }
+
+@Serializable
+enum class ThemeMode { System, Light, Dark }
+
+/** Color source. [Dynamic] follows the wallpaper, the others are fixed seeds. */
+@Serializable
+enum class Accent { Dynamic, Sage, Ocean, Lagoon, Lavender, Orchid, Coral, Amber, Graphite }
+
+@Serializable
+data class HomeConfiguration(
+    val favorites: List<LauncherNode> = emptyList(),
+    /** Folders removed from the Home that can still be added back. */
+    val parkedFolders: List<Folder> = emptyList(),
+)
+
+@Serializable
+data class LauncherPreferences(
+    val hand: Hand = Hand.Right,
+    val themeMode: ThemeMode = ThemeMode.System,
+    val accent: Accent = Accent.Dynamic,
+    val themedIcons: Boolean = false,
+    val alphabetIndex: Boolean = true,
+    val keyboardOnSwipe: Boolean = false,
+    val haptics: Boolean = true,
+    val setupCompleted: Boolean = false,
+)
+
+@Serializable
+data class LauncherConfig(
+    val schemaVersion: Int = CONFIG_SCHEMA_VERSION,
+    /** True once the suggested contents have been generated from the installed apps. */
+    val seeded: Boolean = false,
+    val home: HomeConfiguration = HomeConfiguration(),
+    val flow: List<LauncherNode> = emptyList(),
+    val widgets: List<WidgetPlacement> = WidgetGrid.default,
+    val recents: List<AppKey> = emptyList(),
+    /** Null until the wizard is completed: a device-sized default is used instead. */
+    val gestureProfile: GestureProfile? = null,
+    val preferences: LauncherPreferences = LauncherPreferences(),
+) {
+    /** Restores every invariant after reading a configuration from disk. */
+    fun sanitized(): LauncherConfig = copy(
+        schemaVersion = CONFIG_SCHEMA_VERSION,
+        home = home.copy(
+            favorites = NodeTree.sanitize(home.favorites, TreeLimits.Home),
+            parkedFolders = NodeTree.sanitize(
+                home.parkedFolders,
+                TreeLimits(Int.MAX_VALUE, Int.MAX_VALUE),
+            ).filterIsInstance<Folder>().filter { parked -> home.favorites.none { it.key == parked.key } },
+        ),
+        flow = NodeTree.sanitize(flow, TreeLimits.Flow),
+        widgets = WidgetGrid.sanitize(widgets),
+        recents = recents.distinct().take(MAX_RECENTS),
+        gestureProfile = gestureProfile?.takeIf { it.isValid },
+    )
+
+    fun withRecent(app: AppKey): LauncherConfig =
+        copy(recents = (listOf(app) + (recents - app)).take(MAX_RECENTS))
+}

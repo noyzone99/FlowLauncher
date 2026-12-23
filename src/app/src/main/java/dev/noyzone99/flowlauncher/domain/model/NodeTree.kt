@@ -1,0 +1,163 @@
+package dev.noyzone99.flowlauncher.domain.model
+
+const val MAX_FAVORITES = 8
+const val MAX_FLOW_SIBLINGS = 6
+const val MAX_RECENTS = 5
+const val MAX_FOLDER_NAME = 24
+
+/** Capacity of a tree. Home folders are unbounded, every Flow level holds six elements. */
+data class TreeLimits(val root: Int, val nested: Int) {
+    fun at(depth: Int) = if (depth == 0) root else nested
+
+    companion object {
+        val Home = TreeLimits(root = MAX_FAVORITES, nested = Int.MAX_VALUE)
+        val Flow = TreeLimits(root = MAX_FLOW_SIBLINGS, nested = MAX_FLOW_SIBLINGS)
+    }
+}
+
+/** Pure operations on immutable trees. Invalid requests return null and leave the input untouched. */
+object NodeTree {
+
+    fun childrenAt(roots: List<LauncherNode>, path: List<String>): List<LauncherNode>? {
+        var level = roots
+        for (id in path) level = level.folder(id)?.children ?: return null
+        return level
+    }
+
+    /** Folders crossed by [path], stopping at the first one that no longer exists. */
+    fun foldersOn(roots: List<LauncherNode>, path: List<String>): List<Folder> {
+        val result = mutableListOf<Folder>()
+        var level = roots
+        for (id in path) {
+            val folder = level.folder(id) ?: break
+            result += folder
+            level = folder.children
+        }
+        return result
+    }
+
+    fun update(
+        roots: List<LauncherNode>,
+        path: List<String>,
+        transform: (List<LauncherNode>) -> List<LauncherNode>,
+    ): List<LauncherNode> {
+        if (path.isEmpty()) return transform(roots)
+        return roots.map { node ->
+            if (node is Folder && node.id == path.first()) {
+                node.copy(children = update(node.children, path.drop(1), transform))
+            } else {
+                node
+            }
+        }
+    }
+
+    fun rename(roots: List<LauncherNode>, path: List<String>, name: String): List<LauncherNode> {
+        val clean = name.trim().take(MAX_FOLDER_NAME)
+        val id = path.lastOrNull() ?: return roots
+        if (clean.isEmpty()) return roots
+        return update(roots, path.dropLast(1)) { level ->
+            level.map { if (it is Folder && it.id == id) it.copy(name = clean) else it }
+        }
+    }
+
+    fun move(level: List<LauncherNode>, from: Int, to: Int): List<LauncherNode>? {
+        if (from == to || from !in level.indices || to !in level.indices) return null
+        return level.toMutableList().apply { add(to, removeAt(from)) }
+    }
+
+    fun add(level: List<LauncherNode>, node: LauncherNode, limit: Int): List<LauncherNode>? = when {
+        level.any { it.key == node.key } -> null
+        level.size >= limit -> null
+        else -> level + node
+    }
+
+    /** App on app and anything on a folder can merge; a folder on an app only reorders. */
+    fun canMerge(level: List<LauncherNode>, from: Int, to: Int, nestedLimit: Int): Boolean {
+        val source = level.getOrNull(from) ?: return false
+        val target = level.getOrNull(to) ?: return false
+        if (from == to) return false
+        return when (target) {
+            is Folder -> target.children.any { it.key == source.key } || target.children.size < nestedLimit
+            is AppShortcut -> source is AppShortcut
+        }
+    }
+
+    fun merge(
+        level: List<LauncherNode>,
+        from: Int,
+        to: Int,
+        nestedLimit: Int,
+        newFolder: (List<LauncherNode>) -> Folder,
+    ): List<LauncherNode>? {
+        if (!canMerge(level, from, to, nestedLimit)) return null
+        val source = level[from]
+        val merged = when (val target = level[to]) {
+            is Folder ->
+                if (target.children.any { it.key == source.key }) target
+                else target.copy(children = target.children + source)
+            is AppShortcut -> newFolder(listOf(target, source))
+        }
+        return level.toMutableList().apply {
+            this[to] = merged
+            removeAt(from)
+        }
+    }
+
+    fun canMoveOut(roots: List<LauncherNode>, path: List<String>, index: Int, limits: TreeLimits): Boolean {
+        if (path.isEmpty()) return false
+        val item = childrenAt(roots, path)?.getOrNull(index) ?: return false
+        val parent = childrenAt(roots, path.dropLast(1)) ?: return false
+        return parent.any { it.key == item.key } || parent.size < limits.at(path.size - 1)
+    }
+
+    /** Moves an element one level up. A duplicate shortcut in the parent simply absorbs it. */
+    fun moveOut(
+        roots: List<LauncherNode>,
+        path: List<String>,
+        index: Int,
+        limits: TreeLimits,
+    ): List<LauncherNode>? {
+        if (!canMoveOut(roots, path, index, limits)) return null
+        val item = childrenAt(roots, path)!![index]
+        val without = update(roots, path) { it.filterIndexed { i, _ -> i != index } }
+        return update(without, path.dropLast(1)) { parent ->
+            if (parent.any { it.key == item.key }) parent else parent + item
+        }
+    }
+
+    /** Hides unavailable apps while preserving the stored structure around them. */
+    fun visible(level: List<LauncherNode>, isAvailable: (AppKey) -> Boolean): List<LauncherNode> =
+        level.mapNotNull { node ->
+            when (node) {
+                is AppShortcut -> node.takeIf { isAvailable(it.app) }
+                is Folder -> node.copy(children = visible(node.children, isAvailable))
+            }
+        }
+
+    /** Repairs a stored tree: capacity, duplicated siblings, blank names and repeated folder ids. */
+    fun sanitize(roots: List<LauncherNode>, limits: TreeLimits, fallbackName: String = "Folder"): List<LauncherNode> {
+        val usedIds = mutableSetOf<String>()
+
+        fun clean(level: List<LauncherNode>, depth: Int): List<LauncherNode> {
+            val keys = mutableSetOf<String>()
+            return level.mapNotNull { node ->
+                when (node) {
+                    is AppShortcut -> node.takeIf { keys.add(it.key) }
+                    is Folder ->
+                        if (node.id.isBlank() || !usedIds.add(node.id)) {
+                            null
+                        } else {
+                            node.copy(
+                                name = node.name.trim().take(MAX_FOLDER_NAME).ifEmpty { fallbackName },
+                                children = clean(node.children, depth + 1),
+                            )
+                        }
+                }
+            }.take(limits.at(depth))
+        }
+        return clean(roots, 0)
+    }
+
+    fun List<LauncherNode>.folder(id: String): Folder? =
+        firstNotNullOfOrNull { node -> (node as? Folder)?.takeIf { it.id == id } }
+}
