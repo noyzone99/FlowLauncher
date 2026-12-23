@@ -11,9 +11,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -23,6 +20,7 @@ import dev.noyzone99.flowlauncher.data.LauncherTree
 import dev.noyzone99.flowlauncher.domain.model.LauncherConfig
 import dev.noyzone99.flowlauncher.services
 import dev.noyzone99.flowlauncher.ui.common.LauncherEnvironment
+import dev.noyzone99.flowlauncher.ui.common.SystemBars
 import dev.noyzone99.flowlauncher.ui.home.HomeMode
 import dev.noyzone99.flowlauncher.ui.setup.SetupWizard
 import dev.noyzone99.flowlauncher.ui.theme.isDarkTheme
@@ -44,17 +42,9 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        window.isNavigationBarContrastEnforced = false
         setContent {
             LauncherEnvironment(services) { config ->
-                val dark = isDarkTheme(config.preferences.themeMode)
-                val view = LocalView.current
-                LaunchedEffect(dark) {
-                    WindowCompat.getInsetsController(window, view).run {
-                        isAppearanceLightStatusBars = !dark
-                        isAppearanceLightNavigationBars = !dark
-                    }
-                }
+                SystemBars(darkIcons = !isDarkTheme(config.preferences.themeMode))
                 SettingsNavigation(config, onExit = ::finish, onEditWidgets = ::editWidgets)
             }
         }

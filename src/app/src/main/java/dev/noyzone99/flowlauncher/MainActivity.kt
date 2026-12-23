@@ -1,18 +1,18 @@
 package dev.noyzone99.flowlauncher
 
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import dev.noyzone99.flowlauncher.ui.common.LauncherEnvironment
+import dev.noyzone99.flowlauncher.ui.common.SystemBars
 import dev.noyzone99.flowlauncher.ui.home.HomeMode
 import dev.noyzone99.flowlauncher.ui.home.HomeRequest
 import dev.noyzone99.flowlauncher.ui.home.LauncherScreen
 import dev.noyzone99.flowlauncher.ui.setup.SetupWizard
+import dev.noyzone99.flowlauncher.ui.theme.isDarkTheme
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 
@@ -25,17 +25,18 @@ class MainActivity : ComponentActivity() {
     var onWidgetConfigured: ((Boolean) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
-        )
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        window.isNavigationBarContrastEnforced = false
         handle(intent)
         setContent {
             LauncherEnvironment(services) { config ->
                 Crossfade(config.preferences.setupCompleted, label = "setup") { ready ->
-                    if (ready) LauncherScreen(config, pendingRequests) else SetupWizard(config, firstRun = true, onClose = {})
+                    if (ready) {
+                        LauncherScreen(config, pendingRequests)
+                    } else {
+                        SystemBars(darkIcons = !isDarkTheme(config.preferences.themeMode))
+                        SetupWizard(config, firstRun = true, onClose = {})
+                    }
                 }
             }
         }
