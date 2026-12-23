@@ -1,0 +1,15 @@
+# Gradle / Kotlin
+.gradle/
+.kotlin/
+build/
+# Local environment
+local.properties
+.idea/
+*.iml
+captures/
+# Signing
+*.jks
+*.keystore
+# OS
+.DS_Store
+Thumbs.db
