@@ -55,6 +55,7 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.core.ktx)
     implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.media)
     implementation(libs.datastore)
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)
