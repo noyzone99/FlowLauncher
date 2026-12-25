@@ -7,6 +7,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.google.android.material.color.utilities.DynamicColor
+import com.google.android.material.color.utilities.DynamicScheme
 import com.google.android.material.color.utilities.Hct
 import com.google.android.material.color.utilities.MaterialDynamicColors
 import com.google.android.material.color.utilities.SchemeMonochrome
@@ -36,10 +37,16 @@ fun accentScheme(accent: Accent, dark: Boolean, contrast: Float): ColorScheme? {
     } else {
         SchemeTonalSpot(source, dark, contrast.toDouble())
     }
+    return scheme.toColorScheme()
+}
+
+@SuppressLint("RestrictedApi")
+fun DynamicScheme.toColorScheme(): ColorScheme {
+    val scheme = this
     val roles = MaterialDynamicColors()
     fun DynamicColor.color() = Color(getArgb(scheme))
 
-    val base = if (dark) darkColorScheme() else lightColorScheme()
+    val base = if (isDark) darkColorScheme() else lightColorScheme()
     return base.copy(
         primary = roles.primary().color(),
         onPrimary = roles.onPrimary().color(),
