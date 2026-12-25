@@ -1,0 +1,299 @@
+// Only this controller reads shuffle and repeat from any kind of session without connecting a player to it.
+@file:Suppress("DEPRECATION")
+
+package dev.noyzone99.flowlauncher.platform
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.media.AudioManager
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.support.v4.media.MediaMetadataCompat
+import android.support.v4.media.session.MediaControllerCompat
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
+import android.view.KeyEvent
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.drawable.toBitmap
+import androidx.core.net.toUri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Button defined by the app that is playing, with its own icon: favorite, speed, skip 15 seconds. */
+class PlayerAction(val id: String, val label: String, val icon: ImageBitmap, val run: () -> Unit)
+
+enum class RepeatMode { Off, All, One }
+
+enum class Skip { Track, Time }
+
+/** What the device is playing. Times are in milliseconds, [updatedAt] on the elapsed-realtime clock. */
+data class NowPlaying(
+    val packageName: String,
+    val app: String,
+    val title: String,
+    val artist: String,
+    val art: Bitmap?,
+    val playing: Boolean,
+    val position: Long,
+    val updatedAt: Long,
+    val speed: Float,
+    /** Zero for live streams. */
+    val duration: Long,
+    val canSeek: Boolean,
+    /** Podcasts and audiobooks often move inside the track instead of changing it. */
+    val previous: Skip?,
+    val next: Skip?,
+    /** Null when the app does not offer them, or offers them among its own [actions]. */
+    val shuffle: Boolean?,
+    val repeat: RepeatMode?,
+    val actions: List<PlayerAction>,
+    val remote: PlayerRemote,
+) {
+    fun positionAt(elapsed: Long): Long {
+        val moved = if (playing) ((elapsed - updatedAt).coerceAtLeast(0) * speed).toLong() else 0
+        val current = (position + moved).coerceAtLeast(0)
+        return if (duration > 0) current.coerceAtMost(duration) else current
+    }
+}
+
+/** Sends the commands to the app through its own media session. */
+class PlayerRemote(private val controller: MediaControllerCompat) {
+    private val transport get() = controller.transportControls
+
+    fun toggle(playing: Boolean) = if (playing) transport.pause() else transport.play()
+    fun seek(position: Long) = transport.seekTo(position)
+    fun shuffle(on: Boolean) =
+        transport.setShuffleMode(if (on) PlaybackStateCompat.SHUFFLE_MODE_ALL else PlaybackStateCompat.SHUFFLE_MODE_NONE)
+
+    fun repeat(mode: RepeatMode) = transport.setRepeatMode(
+        when (mode) {
+            RepeatMode.Off -> PlaybackStateCompat.REPEAT_MODE_NONE
+            RepeatMode.All -> PlaybackStateCompat.REPEAT_MODE_ALL
+            RepeatMode.One -> PlaybackStateCompat.REPEAT_MODE_ONE
+        },
+    )
+
+    fun previous(skip: Skip) = if (skip == Skip.Track) transport.skipToPrevious() else transport.rewind()
+    fun next(skip: Skip) = if (skip == Skip.Track) transport.skipToNext() else transport.fastForward()
+
+    fun open(context: Context) {
+        val opened = controller.sessionActivity?.let { SystemIntents.open(context, it) } ?: false
+        if (!opened) context.packageManager.getLaunchIntentForPackage(controller.packageName)?.let { SystemIntents.start(context, it) }
+    }
+}
+
+/** Follows the media sessions of every app, only while somebody is looking at them. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class NowPlayingMonitor(private val context: Context, scope: CoroutineScope, private val access: NotificationAccess) {
+    private val manager = context.getSystemService(MediaSessionManager::class.java)
+    private val icons = mutableMapOf<String, ImageBitmap?>()
+
+    val state: StateFlow<NowPlaying?> = access.granted
+        .flatMapLatest { granted -> if (granted) sessions() else flowOf(null) }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Asks the last player to start again, as a headset button would. */
+    fun resume() {
+        val audio = context.getSystemService(AudioManager::class.java)
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY))
+    }
+
+    /** Session with its last known contents: reading them again crosses the process every time. */
+    private inner class Tracked(framework: MediaController, val onChange: () -> Unit, val load: (Tracked, Uri) -> Unit) :
+        MediaControllerCompat.Callback() {
+        val controller = MediaControllerCompat(context, MediaSessionCompat.Token.fromToken(framework.sessionToken))
+        val app = context.packageManager.runCatching { getApplicationInfo(framework.packageName, 0).loadLabel(this).toString() }
+            .getOrDefault(framework.packageName)
+        var playback: PlaybackStateCompat? = controller.playbackState
+        var metadata: MediaMetadataCompat? = controller.metadata
+        var art: Bitmap? = null
+
+        init {
+            controller.registerCallback(this, Handler(Looper.getMainLooper()))
+            readArt()
+        }
+
+        val playing get() = playback?.state in PLAYING
+        val shown get() = !title.isNullOrBlank() && playback?.state.let { it != null && it != PlaybackStateCompat.STATE_NONE }
+        val title get() = metadata?.run { getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE) ?: getString(MediaMetadataCompat.METADATA_KEY_TITLE) }
+
+        private fun readArt() {
+            val data = metadata
+            art = ARTWORK.firstNotNullOfOrNull { data?.getBitmap(it) }
+            if (art == null) ARTWORK_URIS.firstNotNullOfOrNull { data?.getString(it) }?.let { load(this, it.toUri()) }
+        }
+
+        override fun onPlaybackStateChanged(state: PlaybackStateCompat?) {
+            playback = state
+            onChange()
+        }
+
+        override fun onMetadataChanged(changed: MediaMetadataCompat?) {
+            metadata = changed
+            readArt()
+            onChange()
+        }
+
+        override fun onSessionReady() = onChange()
+        override fun onShuffleModeChanged(shuffleMode: Int) = onChange()
+        override fun onRepeatModeChanged(repeatMode: Int) = onChange()
+        fun release() = controller.unregisterCallback(this)
+    }
+
+    private fun sessions(): Flow<NowPlaying?> = callbackFlow {
+        val tracked = LinkedHashMap<MediaSession.Token, Tracked>()
+        var current: MediaSession.Token? = null
+
+        fun publish() {
+            // Whoever is playing, then the one shown until now, then the most recent according to the system.
+            val chosen = tracked.entries.firstOrNull { it.value.playing && it.value.shown }
+                ?: tracked.entries.firstOrNull { it.key == current && it.value.shown }
+                ?: tracked.entries.firstOrNull { it.value.shown }
+            current = chosen?.key
+            trySend(chosen?.value?.let(::describe))
+        }
+
+        fun load(target: Tracked, uri: Uri) {
+            if (uri.scheme != "content") return
+            launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    runCatching {
+                        ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                            decoder.setTargetSampleSize((maxOf(info.size.width, info.size.height) / MAX_ART).coerceAtLeast(1))
+                        }
+                    }.getOrNull()
+                } ?: return@launch
+                if (ARTWORK_URIS.any { target.metadata?.getString(it) == uri.toString() }) {
+                    target.art = loaded
+                    publish()
+                }
+            }
+        }
+
+        fun update(controllers: List<MediaController>) {
+            val previous = LinkedHashMap(tracked)
+            tracked.clear()
+            for (controller in controllers) {
+                tracked[controller.sessionToken] = previous.remove(controller.sessionToken) ?: Tracked(controller, ::publish, ::load)
+            }
+            previous.values.forEach { it.release() }
+            publish()
+        }
+
+        val listener = MediaSessionManager.OnActiveSessionsChangedListener { update(it.orEmpty()) }
+        try {
+            manager.addOnActiveSessionsChangedListener(listener, access.listener, Handler(Looper.getMainLooper()))
+            update(manager.getActiveSessions(access.listener))
+        } catch (_: SecurityException) {
+            // The permission was withdrawn meanwhile.
+            trySend(null)
+        }
+        awaitClose {
+            manager.removeOnActiveSessionsChangedListener(listener)
+            tracked.values.forEach { it.release() }
+        }
+    }.conflate()
+
+    private fun describe(session: Tracked): NowPlaying {
+        val controller = session.controller
+        val playback = session.playback
+        val metadata = session.metadata
+        val offered = playback?.actions ?: 0L
+        fun offers(action: Long) = offered and action != 0L
+        fun skip(track: Long, time: Long) = if (offers(track)) Skip.Track else if (offers(time)) Skip.Time else null
+
+        val custom = playback?.customActions.orEmpty().mapNotNull { action ->
+            icon(controller.packageName, action.icon)?.let { icon ->
+                PlayerAction(action.action, action.name?.toString().orEmpty(), icon) {
+                    controller.transportControls.sendCustomAction(action, action.extras)
+                }
+            }
+        }
+        fun alreadyIn(word: String) = playback?.customActions.orEmpty().any { word in "${it.action} ${it.name}".lowercase() }
+        val duration = metadata?.getLong(MediaMetadataCompat.METADATA_KEY_DURATION)?.coerceAtLeast(0) ?: 0
+        return NowPlaying(
+            packageName = controller.packageName,
+            app = session.app,
+            title = session.title.orEmpty(),
+            artist = metadata?.run {
+                getString(MediaMetadataCompat.METADATA_KEY_ARTIST)
+                    ?: getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE)
+                    ?: getString(MediaMetadataCompat.METADATA_KEY_ALBUM)
+            }.orEmpty().ifBlank { session.app },
+            art = session.art,
+            playing = session.playing,
+            position = playback?.position ?: 0,
+            updatedAt = playback?.lastPositionUpdateTime?.takeIf { it > 0 } ?: SystemClock.elapsedRealtime(),
+            // While buffering the position stands still.
+            speed = if (playback?.state == PlaybackStateCompat.STATE_PLAYING) playback.playbackSpeed.takeIf { it > 0f } ?: 1f else 0f,
+            duration = duration,
+            canSeek = duration > 0 && offers(PlaybackStateCompat.ACTION_SEEK_TO),
+            previous = skip(PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS, PlaybackStateCompat.ACTION_REWIND),
+            next = skip(PlaybackStateCompat.ACTION_SKIP_TO_NEXT, PlaybackStateCompat.ACTION_FAST_FORWARD),
+            shuffle = controller.shuffleMode
+                .takeIf { offers(PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE) && it != PlaybackStateCompat.SHUFFLE_MODE_INVALID && !alreadyIn("shuffle") }
+                ?.let { it != PlaybackStateCompat.SHUFFLE_MODE_NONE },
+            repeat = when (controller.repeatMode.takeIf { offers(PlaybackStateCompat.ACTION_SET_REPEAT_MODE) && !alreadyIn("repeat") }) {
+                PlaybackStateCompat.REPEAT_MODE_NONE -> RepeatMode.Off
+                PlaybackStateCompat.REPEAT_MODE_ONE -> RepeatMode.One
+                PlaybackStateCompat.REPEAT_MODE_ALL, PlaybackStateCompat.REPEAT_MODE_GROUP -> RepeatMode.All
+                else -> null
+            },
+            actions = custom,
+            remote = PlayerRemote(controller),
+        )
+    }
+
+    private fun icon(packageName: String, resource: Int): ImageBitmap? = icons.getOrPut("$packageName/$resource") {
+        runCatching {
+            ResourcesCompat.getDrawable(context.packageManager.getResourcesForApplication(packageName), resource, null)
+                ?.toBitmap(ICON_SIZE, ICON_SIZE)?.asImageBitmap()
+        }.getOrNull()
+    }
+
+    private companion object {
+        const val MAX_ART = 640
+        const val ICON_SIZE = 96
+        val PLAYING = setOf(
+            PlaybackStateCompat.STATE_PLAYING,
+            PlaybackStateCompat.STATE_BUFFERING,
+            PlaybackStateCompat.STATE_FAST_FORWARDING,
+            PlaybackStateCompat.STATE_REWINDING,
+            PlaybackStateCompat.STATE_SKIPPING_TO_NEXT,
+            PlaybackStateCompat.STATE_SKIPPING_TO_PREVIOUS,
+            PlaybackStateCompat.STATE_SKIPPING_TO_QUEUE_ITEM,
+        )
+        val ARTWORK = listOf(
+            MediaMetadataCompat.METADATA_KEY_ALBUM_ART,
+            MediaMetadataCompat.METADATA_KEY_ART,
+            MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON,
+        )
+        val ARTWORK_URIS = listOf(
+            MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI,
+            MediaMetadataCompat.METADATA_KEY_ART_URI,
+            MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI,
+        )
+    }
+}

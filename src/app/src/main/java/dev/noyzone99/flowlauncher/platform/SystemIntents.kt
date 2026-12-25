@@ -1,10 +1,15 @@
 package dev.noyzone99.flowlauncher.platform
 
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
@@ -15,6 +20,7 @@ object SystemIntents {
     val homeSettings get() = Intent(Settings.ACTION_HOME_SETTINGS)
     val wallpaper get() = Intent(Intent.ACTION_SET_WALLPAPER)
     val alarms get() = Intent(AlarmClock.ACTION_SHOW_ALARMS)
+    val battery get() = Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
     val calendar: Intent
         get() = Intent(
             Intent.ACTION_VIEW,
@@ -29,6 +35,27 @@ object SystemIntents {
         context.getSystemService(RoleManager::class.java)
             .takeIf { it.isRoleAvailable(RoleManager.ROLE_HOME) }
             ?.createRequestRoleIntent(RoleManager.ROLE_HOME)
+
+    /** Lets an intent prepared by another app open its screen while the launcher is in front. */
+    fun foregroundLaunch(): Bundle? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+        } else {
+            @Suppress("DEPRECATION")
+            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+        }
+        return ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(mode).toBundle()
+    }
+
+    fun open(context: Context, intent: PendingIntent): Boolean = try {
+        context.startIntentSender(intent.intentSender, null, 0, 0, 0, foregroundLaunch())
+        true
+    } catch (_: IntentSender.SendIntentException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
 
     fun start(context: Context, intent: Intent): Boolean = try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

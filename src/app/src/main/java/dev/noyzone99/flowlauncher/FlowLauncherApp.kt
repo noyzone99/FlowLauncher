@@ -14,6 +14,8 @@ import dev.noyzone99.flowlauncher.domain.widget.ClockStyle
 import dev.noyzone99.flowlauncher.domain.widget.PlayerStyle
 import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
 import dev.noyzone99.flowlauncher.platform.AppLauncher
+import dev.noyzone99.flowlauncher.platform.NotificationAccess
+import dev.noyzone99.flowlauncher.platform.NowPlayingMonitor
 import dev.noyzone99.flowlauncher.platform.WidgetHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +49,8 @@ class LauncherServices(private val context: Context) {
     val launcher = AppLauncher(context, catalog, store)
     val trees = TreeRepository(context, store, catalog)
     val widgets = WidgetHost(context)
+    val notifications = NotificationAccess(context)
+    val nowPlaying = NowPlayingMonitor(context, scope, notifications)
 
     init {
         scope.launch {
