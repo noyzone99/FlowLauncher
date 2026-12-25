@@ -258,34 +258,6 @@ fun SettingsScreen(
     if (resetting) ResetDialog({ resetting = false }, services::reset)
 }
 
-/** Setting with a few alternatives, all in sight. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun <T> ChoiceRow(icon: ImageVector, title: Int, options: List<T>, selected: T, label: (T) -> Int, onSelect: (T) -> Unit) {
-    Column(Modifier.padding(bottom = 16.dp)) {
-        SettingsRow(icon, stringResource(title), null)
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-        ) {
-            options.forEachIndexed { index, option ->
-                ToggleButton(
-                    checked = option == selected,
-                    onCheckedChange = { onSelect(option) },
-                    modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
-                    shapes = when (index) {
-                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    },
-                ) {
-                    Text(stringResource(label(option)), maxLines = 1)
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit) {
     val context = LocalContext.current
