@@ -93,17 +93,16 @@ fun FolderPanel(
                     }
                 }
                 AnimatedContent(
-                    targetState = path,
-                    contentKey = { it },
+                    // Together, so that the outgoing level keeps its own contents while it leaves.
+                    targetState = path to folder,
+                    contentKey = { it.first },
                     transitionSpec = {
-                        val direction = if (targetState.size >= initialState.size) 1 else -1
+                        val direction = if (targetState.first.size >= initialState.first.size) 1 else -1
                         (slideInHorizontally { it / 5 * direction } + fadeIn()) togetherWith
                             (slideOutHorizontally { -it / 5 * direction } + fadeOut())
                     },
                     label = "level",
-                ) { level ->
-                    // The outgoing level keeps its last contents while it leaves.
-                    val shown = if (level == path) folder else remember { folder }
+                ) { (_, shown) ->
                     val scroll = rememberScrollState()
                     Column(
                         Modifier.fillMaxWidth().heightIn(min = 130.dp, max = 430.dp)
