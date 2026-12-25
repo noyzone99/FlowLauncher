@@ -3,7 +3,7 @@ package dev.noyzone99.flowlauncher.domain.widget
 import kotlin.math.abs
 import kotlinx.serialization.Serializable
 
-/** A widget on the Home grid. [appWidgetId] is null for the built-in clock. */
+/** A widget on the Home grid. [appWidgetId] is null for the ones of the launcher, see [builtIn]. */
 @Serializable
 data class WidgetPlacement(
     val id: String,
@@ -29,8 +29,10 @@ object WidgetGrid {
     const val COLUMNS = 4
     const val ROWS = 5
     const val CLOCK_ID = "clock"
+    const val PLAYER_ID = "player"
 
     val clock = WidgetPlacement(id = CLOCK_ID, x = 0, y = 0, w = 4, h = 2, minW = 2, minH = 1)
+    val player = WidgetPlacement(id = PLAYER_ID, x = 0, y = 2, w = 4, h = 2, minW = 2, minH = 1)
     val default = listOf(clock)
 
     fun fits(widget: WidgetPlacement): Boolean = with(widget) {

@@ -10,6 +10,8 @@ import dev.noyzone99.flowlauncher.data.SuggestedContent
 import dev.noyzone99.flowlauncher.data.TreeRepository
 import dev.noyzone99.flowlauncher.domain.model.HomeConfiguration
 import dev.noyzone99.flowlauncher.domain.model.LauncherPreferences
+import dev.noyzone99.flowlauncher.domain.widget.ClockStyle
+import dev.noyzone99.flowlauncher.domain.widget.PlayerStyle
 import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
 import dev.noyzone99.flowlauncher.platform.AppLauncher
 import dev.noyzone99.flowlauncher.platform.WidgetHost
@@ -71,7 +73,7 @@ class LauncherServices(private val context: Context) {
                 when (scope) {
                     ResetScope.Home -> current.copy(home = HomeConfiguration(suggested.favorites()))
                     ResetScope.Flow -> current.copy(flow = suggested.flow())
-                    ResetScope.Widgets -> current.copy(widgets = WidgetGrid.default)
+                    ResetScope.Widgets -> current.copy(widgets = WidgetGrid.default, clock = ClockStyle(), player = PlayerStyle())
                     ResetScope.Gestures -> current.copy(gestureProfile = null)
                     ResetScope.Preferences -> current.copy(
                         preferences = LauncherPreferences(hand = current.preferences.hand, setupCompleted = true),

@@ -1,6 +1,8 @@
 package dev.noyzone99.flowlauncher.domain.model
 
 import dev.noyzone99.flowlauncher.domain.gesture.GestureProfile
+import dev.noyzone99.flowlauncher.domain.widget.ClockStyle
+import dev.noyzone99.flowlauncher.domain.widget.PlayerStyle
 import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
 import dev.noyzone99.flowlauncher.domain.widget.WidgetPlacement
 import kotlinx.serialization.Serializable
@@ -49,6 +51,9 @@ data class LauncherConfig(
     val home: HomeConfiguration = HomeConfiguration(),
     val flow: List<LauncherNode> = emptyList(),
     val widgets: List<WidgetPlacement> = WidgetGrid.default,
+    /** Styles survive the removal of their widget. */
+    val clock: ClockStyle = ClockStyle(),
+    val player: PlayerStyle = PlayerStyle(),
     val recents: List<AppKey> = emptyList(),
     /** Null until the wizard is completed: a device-sized default is used instead. */
     val gestureProfile: GestureProfile? = null,
@@ -66,6 +71,7 @@ data class LauncherConfig(
         ),
         flow = NodeTree.sanitize(flow, TreeLimits.Flow),
         widgets = WidgetGrid.sanitize(widgets),
+        clock = clock.sanitized(),
         recents = recents.distinct().take(MAX_RECENTS),
         gestureProfile = gestureProfile?.takeIf { it.isValid },
     )
