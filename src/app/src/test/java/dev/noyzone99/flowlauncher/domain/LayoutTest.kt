@@ -7,6 +7,7 @@ import dev.noyzone99.flowlauncher.domain.editor.DropTargets
 import dev.noyzone99.flowlauncher.domain.layout.FavoritesLayout
 import dev.noyzone99.flowlauncher.domain.layout.FlowScene
 import dev.noyzone99.flowlauncher.domain.layout.FlowViewport
+import dev.noyzone99.flowlauncher.domain.layout.FolderFanLayout
 import dev.noyzone99.flowlauncher.domain.model.AppKey
 import dev.noyzone99.flowlauncher.domain.model.AppShortcut
 import dev.noyzone99.flowlauncher.domain.model.Folder
@@ -14,6 +15,7 @@ import dev.noyzone99.flowlauncher.domain.model.Hand
 import dev.noyzone99.flowlauncher.domain.widget.ResizeEdge
 import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
 import dev.noyzone99.flowlauncher.domain.widget.WidgetPlacement
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -89,6 +91,28 @@ class LayoutTest {
         assertEquals(1, DropTargets.insertionTarget(Offset(175f, 25f), zones, icons))
         assertNull(DropTargets.insertionTarget(Offset(125f, 25f), zones, icons))
         assertEquals(listOf(1, 0, 2), DropTargets.projectedOrder(3, 0, 1))
+    }
+
+    @Test
+    fun folderFanKeepsItemsApartAndOnScreen() {
+        for ((width, height) in displays) for (hand in Hand.entries) for (label in listOf(17f, 26f)) for (count in 1..40) {
+            val origin = Offset(if (hand == Hand.Right) width - 36f else 36f, height - 58f)
+            val fan = FolderFanLayout.compute(count, width, origin, 160f, label, hand)
+            val name = "$count on ${width}x$height $hand"
+            assertEquals(name, count, fan.centers(0f).size)
+            val half = fan.itemSize / 2f
+            for (page in 0 until fan.pages) {
+                val centers = fan.centers(page.toFloat())
+                val (shown, hidden) = centers.withIndex().partition { it.index / fan.pageSize == page }
+                for ((i, a) in shown) {
+                    assertTrue(name, a.x - half.width >= -0.1f && a.x + half.width <= width + 0.1f && a.y - half.height >= 160f && a.y + half.height <= height - 24f)
+                    for ((j, b) in shown) if (j > i) {
+                        assertTrue(name, abs(a.x - b.x) >= fan.itemSize.width - 0.1f || abs(a.y - b.y) >= fan.itemSize.height - 0.1f)
+                    }
+                }
+                assertTrue(name, hidden.all { (_, it) -> it.y - half.height >= height || it.x + half.width <= 0f || it.x - half.width >= width })
+            }
+        }
     }
 
     @Test
