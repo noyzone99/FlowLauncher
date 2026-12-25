@@ -53,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
+import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -348,6 +349,8 @@ private fun Wave(progress: Float, amplitude: Float, color: Color, track: Color) 
         color = color,
         trackColor = track,
         amplitude = { amplitude },
+        // A flat wave would keep drawing the same frame.
+        waveSpeed = if (amplitude > 0f) WavyProgressIndicatorDefaults.LinearDeterminateWavelength else 0.dp,
         gapSize = 6.dp,
     )
 }
