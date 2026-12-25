@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AppRegistration
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Keyboard
@@ -68,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -84,6 +86,7 @@ import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.ResetScope
 import dev.noyzone99.flowlauncher.data.LauncherTree
 import dev.noyzone99.flowlauncher.domain.model.Accent
+import dev.noyzone99.flowlauncher.domain.model.FolderView
 import dev.noyzone99.flowlauncher.domain.model.Hand
 import dev.noyzone99.flowlauncher.domain.model.LauncherConfig
 import dev.noyzone99.flowlauncher.domain.model.LauncherPreferences
@@ -156,6 +159,11 @@ fun SettingsScreen(
                     resources.getString(R.string.home_capacity, config.home.favorites.size, MAX_FAVORITES),
                 ) { onEditor(LauncherTree.Home) }
                 link(Icons.Rounded.Widgets, resources.getString(R.string.widgets), resources.getString(R.string.settings_widgets_text), onWidgets)
+                row {
+                    ChoiceRow(Icons.Rounded.FolderOpen, R.string.settings_folder_view, FolderView.entries, preferences.folderView, { it.label }) { value ->
+                        change { it.copy(folderView = value) }
+                    }
+                }
             }
             SettingsGroup(stringResource(R.string.flow_title)) {
                 link(Icons.Rounded.AccountTree, resources.getString(R.string.edit_flow), resources.getString(R.string.settings_flow_text)) {
@@ -185,7 +193,11 @@ fun SettingsScreen(
                 }
             }
             SettingsGroup(stringResource(R.string.section_appearance)) {
-                row { ThemeModeRow(preferences.themeMode) { value -> change { it.copy(themeMode = value) } } }
+                row {
+                    ChoiceRow(Icons.Rounded.Contrast, R.string.settings_theme, ThemeMode.entries, preferences.themeMode, { it.label }) { value ->
+                        change { it.copy(themeMode = value) }
+                    }
+                }
                 row { AccentRow(preferences.accent) { value -> change { it.copy(accent = value) } } }
                 switch(Icons.Rounded.Style, resources.getString(R.string.settings_themed_icons), resources.getString(R.string.settings_themed_icons_text), preferences.themedIcons) { value ->
                     change { it.copy(themedIcons = value) }
@@ -246,36 +258,28 @@ fun SettingsScreen(
     if (resetting) ResetDialog({ resetting = false }, services::reset)
 }
 
+/** Setting with a few alternatives, all in sight. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ThemeModeRow(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
+private fun <T> ChoiceRow(icon: ImageVector, title: Int, options: List<T>, selected: T, label: (T) -> Int, onSelect: (T) -> Unit) {
     Column(Modifier.padding(bottom = 16.dp)) {
-        SettingsRow(Icons.Rounded.Contrast, stringResource(R.string.settings_theme), null)
+        SettingsRow(icon, stringResource(title), null)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
-            ThemeMode.entries.forEachIndexed { index, mode ->
+            options.forEachIndexed { index, option ->
                 ToggleButton(
-                    checked = mode == selected,
-                    onCheckedChange = { onSelect(mode) },
+                    checked = option == selected,
+                    onCheckedChange = { onSelect(option) },
                     modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
                     shapes = when (index) {
                         0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        ThemeMode.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                         else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     },
                 ) {
-                    Text(
-                        stringResource(
-                            when (mode) {
-                                ThemeMode.System -> R.string.theme_system
-                                ThemeMode.Light -> R.string.theme_light
-                                ThemeMode.Dark -> R.string.theme_dark
-                            },
-                        ),
-                        maxLines = 1,
-                    )
+                    Text(stringResource(label(option)), maxLines = 1)
                 }
             }
         }
@@ -316,6 +320,19 @@ private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit) {
         }
     }
 }
+
+private val ThemeMode.label: Int
+    get() = when (this) {
+        ThemeMode.System -> R.string.theme_system
+        ThemeMode.Light -> R.string.theme_light
+        ThemeMode.Dark -> R.string.theme_dark
+    }
+
+private val FolderView.label: Int
+    get() = when (this) {
+        FolderView.Panel -> R.string.folder_view_panel
+        FolderView.Fan -> R.string.folder_view_fan
+    }
 
 private val Accent.label: Int
     get() = when (this) {

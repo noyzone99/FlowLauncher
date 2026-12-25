@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -58,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -92,6 +94,7 @@ import dev.noyzone99.flowlauncher.domain.editor.NodeEdit
 import dev.noyzone99.flowlauncher.domain.model.AppKey
 import dev.noyzone99.flowlauncher.domain.model.AppShortcut
 import dev.noyzone99.flowlauncher.domain.model.Folder
+import dev.noyzone99.flowlauncher.domain.model.FolderView
 import dev.noyzone99.flowlauncher.domain.model.Hand
 import dev.noyzone99.flowlauncher.domain.model.LauncherConfig
 import dev.noyzone99.flowlauncher.domain.model.LauncherNode
@@ -276,7 +279,14 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
     val patience by produceState(true) { delay(400); value = false }
     if (status == 0.dp && patience) return
 
-    val covered by remember { derivedStateOf { flow.state.fold > 0.5f || drawer.progress > 0.9f } }
+    val fanOpen = folderPath.isNotEmpty() && preferences.folderView == FolderView.Fan
+    val fan = animateFloatAsState(
+        if (fanOpen) 1f else 0f,
+        if (fanOpen) motion.defaultSpatialSpec() else motion.fastEffectsSpec(),
+        label = "fan",
+    )
+    val fanVisible by remember { derivedStateOf { fan.value > 0.001f } }
+    val covered by remember { derivedStateOf { flow.state.fold > 0.5f || drawer.progress > 0.9f || fan.value > 0.5f } }
     SystemBarsAppearance(covered)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -290,14 +300,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             onDispose { }
         }
         val placed = remember(geometry, favorites.size) { geometry.favorites(favorites.size) }
-        val slots = remember(placed, density) {
-            placed.centers.map { center ->
-                // Centers refer to the whole item, slots to its icon.
-                val icon = placed.iconSize * density.density
-                val top = (center.y - placed.itemSize.height / 2f) * density.density
-                Rect(center.x * density.density - icon / 2f, top, center.x * density.density + icon / 2f, top + icon)
-            }
-        }
+        val slots = remember(placed, density) { iconSlots(placed.centers, placed.itemSize, placed.iconSize, density.density) }
         val zones = remember(geometry, config.widgets) {
             object : HomeZones {
                 val cells = WidgetCells.of(geometry.widgets.width, geometry.widgets.height, Density(1f))
@@ -320,11 +323,12 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val away = maxOf(flow.state.fold, drawer.progress)
+                        val unfolded = maxOf(flow.state.fold, fan.value.coerceIn(0f, 1f))
+                        val away = maxOf(unfolded, drawer.progress)
                         alpha = (1f - away * 1.35f).coerceIn(0f, 1f)
                         scaleX = 1f - 0.07f * away
                         scaleY = 1f - 0.07f * away
-                        val radius = 14.dp.toPx() * flow.state.fold
+                        val radius = 14.dp.toPx() * unfolded
                         renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Decal) else null
                     }
                     .pointerInput(Unit) {
@@ -403,7 +407,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             )
             FlowGraph(
                 flow,
-                Modifier.graphicsLayer { alpha = 1f - (drawer.progress * 2f).coerceIn(0f, 1f) },
+                Modifier.graphicsLayer { alpha = 1f - (maxOf(drawer.progress, fan.value) * 2f).coerceIn(0f, 1f) },
                 seedVisible = mode == HomeMode.Normal,
             )
             if (mode == HomeMode.Normal && !flow.visible) SeedButton(geometry, flow::open)
@@ -501,33 +505,57 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
 
         val folder = NodeTree.foldersOn(favorites, folderPath).takeIf { it.size == folderPath.size }?.lastOrNull()
         if (folderOpen && folder == null) LaunchedEffect(folderPath) { folderPath = folderPath.dropLast(1) }
+        // Kept while the folder closes.
+        var shownFolder by remember { mutableStateOf(folder) }
+        var shownPath by remember { mutableStateOf(folderPath) }
+        if (folder != null) { shownFolder = folder; shownPath = folderPath }
+        val folderActions = NodeActions(
+            onTap = { node, bounds ->
+                when (node) {
+                    is Folder -> folderPath = shownPath + node.id
+                    is AppShortcut -> if (!folderEditing) launch(node.app, bounds)
+                }
+            },
+            onEdit = { edit(shownPath, it) },
+            onLongPress = { folderEditing = true },
+            onRemove = { remove(shownPath, it) },
+        )
+        val canMoveOut = shownPath.size > 1 || favorites.size < MAX_FAVORITES
+        fun folderBack() { folderPath = folderPath.dropLast(1) }
+        fun closeFolder() { folderPath = emptyList(); folderEditing = false }
         FolderLayer(
-            visible = folderOpen && folder != null,
-            onDismiss = { folderPath = emptyList(); folderEditing = false },
+            visible = folderOpen && folder != null && !fanOpen,
+            onDismiss = ::closeFolder,
             modifier = Modifier.imePadding(),
         ) {
-            // Kept while the panel fades out.
-            var shown by remember { mutableStateOf(folder) }
-            var shownPath by remember { mutableStateOf(folderPath) }
-            if (folder != null) { shown = folder; shownPath = folderPath }
-            shown?.let { current ->
+            shownFolder?.let { current ->
                 FolderPanel(
                     folder = current,
                     path = shownPath,
                     editing = folderEditing,
-                    canMoveOut = shownPath.size > 1 || favorites.size < MAX_FAVORITES,
-                    actions = NodeActions(
-                        onTap = { node, bounds ->
-                            when (node) {
-                                is Folder -> folderPath = shownPath + node.id
-                                is AppShortcut -> if (!folderEditing) launch(node.app, bounds)
-                            }
-                        },
-                        onEdit = { edit(shownPath, it) },
-                        onLongPress = { folderEditing = true },
-                        onRemove = { remove(shownPath, it) },
-                    ),
-                    onBack = { folderPath = folderPath.dropLast(1) },
+                    canMoveOut = canMoveOut,
+                    actions = folderActions,
+                    onBack = ::folderBack,
+                    onEditingChange = { folderEditing = it },
+                    onRename = { renaming = shownPath },
+                    onAdd = { picker = PickerRequest.Add(shownPath) },
+                )
+            }
+        }
+        if (fanOpen || fanVisible) {
+            shownFolder?.let { current ->
+                FolderFan(
+                    folder = current,
+                    path = shownPath,
+                    fold = { fan.value },
+                    geometry = geometry,
+                    topInset = status,
+                    labelHeight = labelHeight,
+                    editing = folderEditing,
+                    canMoveOut = canMoveOut,
+                    actions = folderActions,
+                    onBack = ::folderBack,
+                    onDismiss = ::closeFolder,
                     onEditingChange = { folderEditing = it },
                     onRename = { renaming = shownPath },
                     onAdd = { picker = PickerRequest.Add(shownPath) },
@@ -666,7 +694,8 @@ private fun FolderLayer(visible: Boolean, onDismiss: () -> Unit, modifier: Modif
         enter = scaleIn(motion.defaultSpatialSpec(), initialScale = 0.72f) + fadeIn(motion.fastEffectsSpec()),
         exit = scaleOut(motion.fastSpatialSpec(), targetScale = 0.86f) + fadeOut(motion.fastEffectsSpec()),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        // Below the center, closer to the thumb.
+        Box(Modifier.navigationBarsPadding(), contentAlignment = BiasAlignment(0f, 0.6f)) {
             Box(Modifier.pointerInput(Unit) { detectTapGestures { } }) { content() }
         }
     }

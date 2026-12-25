@@ -17,6 +17,10 @@ enum class ThemeMode { System, Light, Dark }
 @Serializable
 enum class Accent { Dynamic, Sage, Ocean, Lagoon, Lavender, Orchid, Coral, Amber, Graphite }
 
+/** How the folders of the Home open: a panel with a grid, or arcs around the corner of the hand. */
+@Serializable
+enum class FolderView { Panel, Fan }
+
 @Serializable
 data class HomeConfiguration(
     val favorites: List<LauncherNode> = emptyList(),
@@ -30,6 +34,7 @@ data class LauncherPreferences(
     val themeMode: ThemeMode = ThemeMode.System,
     val accent: Accent = Accent.Dynamic,
     val themedIcons: Boolean = false,
+    val folderView: FolderView = FolderView.Panel,
     val alphabetIndex: Boolean = true,
     val keyboardOnSwipe: Boolean = false,
     val haptics: Boolean = true,

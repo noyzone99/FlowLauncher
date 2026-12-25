@@ -127,7 +127,7 @@ private fun DrawScope.drawSeed(viewport: FlowViewport, state: FlowState, idle: C
     drawCircle(lerp(idle, active, state.fold), 6.dp.toPx(), viewport.origin.toPx(this))
 }
 
-private fun DrawScope.curve(path: Path, curve: FlowCurve, color: Color, alpha: Float, width: Dp) {
+internal fun DrawScope.curve(path: Path, curve: FlowCurve, color: Color, alpha: Float, width: Dp) {
     val (start, first, second, end) = curve
     path.rewind()
     path.moveTo(start.x.dp.toPx(), start.y.dp.toPx())
@@ -139,7 +139,7 @@ private fun DrawScope.curve(path: Path, curve: FlowCurve, color: Color, alpha: F
     drawPath(path, color, alpha.coerceIn(0f, 1f), Stroke(width.toPx(), cap = StrokeCap.Round))
 }
 
-private fun Offset.toPx(density: Density) = this * density.density
+internal fun Offset.toPx(density: Density) = this * density.density
 
 /** Elements, heading and controls of the open Flow. Touches are handled by the gesture engine. */
 @Composable

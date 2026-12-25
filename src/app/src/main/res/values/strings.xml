@@ -79,6 +79,8 @@
     <string name="a11y_move_earlier">Move earlier</string>
     <string name="a11y_move_later">Move later</string>
     <string name="a11y_remove">Remove %1$s</string>
+    <string name="a11y_page">Page %1$d of %2$d</string>
+    <string name="a11y_next_page">Next page</string>
     <string name="a11y_options">Options</string>
     <string name="a11y_alphabet">Alphabetical index</string>
     <string name="edit_flow">Edit Flow</string>
@@ -93,6 +95,9 @@
     <string name="set_default_home">Set as default</string>
     <string name="set_default_home_text">FlowLauncher is not your default Home app yet</string>
     <string name="settings_favorites">Favorites and folders</string>
+    <string name="settings_folder_view">Folder view</string>
+    <string name="folder_view_panel">Panel</string>
+    <string name="folder_view_fan">Fan</string>
     <string name="settings_widgets_text">Add, move and resize</string>
     <string name="settings_flow_text">Branches, order and contents</string>
     <string name="settings_practice">Try Flow</string>
