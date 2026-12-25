@@ -205,9 +205,7 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
                 }
             }
             step == WizardStep.DefaultHome -> Column {
-                val request = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-                    if (SystemIntents.isDefaultHome(context)) finish(profile, false)
-                }
+                val request = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
                 header()
                 Spacer(Modifier.height(12.dp))
                 WizardButtons {
@@ -215,6 +213,9 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
                     Button({
                         val role = SystemIntents.requestHomeRole(context)
                         if (role != null) request.launch(role) else SystemIntents.start(context, SystemIntents.homeSettings)
+                        // Once chosen, the system replaces this activity with a new Home and no result
+                        // arrives here: the calibration must already be stored.
+                        finish(profile, false)
                     }) {
                         Icon(Icons.Rounded.Home, null, Modifier.size(ButtonDefaults.IconSize))
                         Spacer(Modifier.size(ButtonDefaults.IconSpacing))
