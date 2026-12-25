@@ -1,6 +1,7 @@
 package dev.noyzone99.flowlauncher.ui.widgets
 
 import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
 import android.widget.FrameLayout
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
@@ -52,9 +53,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import dev.noyzone99.flowlauncher.R
+import dev.noyzone99.flowlauncher.domain.widget.BuiltInWidget
+import dev.noyzone99.flowlauncher.domain.widget.ClockStyle
+import dev.noyzone99.flowlauncher.domain.widget.PlayerStyle
 import dev.noyzone99.flowlauncher.domain.widget.ResizeEdge
 import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
 import dev.noyzone99.flowlauncher.domain.widget.WidgetPlacement
+import dev.noyzone99.flowlauncher.domain.widget.builtIn
 import dev.noyzone99.flowlauncher.platform.WidgetHost
 import dev.noyzone99.flowlauncher.ui.common.LocalHaptics
 import kotlin.math.roundToInt
@@ -90,6 +95,8 @@ data class WidgetCells(val width: Float, val height: Float, val gap: Float) {
 @Composable
 fun WidgetArea(
     widgets: List<WidgetPlacement>,
+    clock: ClockStyle,
+    player: PlayerStyle,
     host: WidgetHost,
     editing: Boolean,
     selectedId: String?,
@@ -118,7 +125,11 @@ fun WidgetArea(
                 onDrop = { preview?.let(onChange) },
                 onCancel = { preview = null },
             ) {
-                if (widget.appWidgetId == null) ClockWidget(!editing) else HostedWidget(widget.appWidgetId, host)
+                when (widget.builtIn) {
+                    BuiltInWidget.Clock -> ClockWidget(clock, !editing)
+                    BuiltInWidget.Player -> PlayerWidget(player, !editing)
+                    null -> HostedWidget(widget.appWidgetId ?: AppWidgetManager.INVALID_APPWIDGET_ID, host)
+                }
             }
         }
     }
@@ -176,7 +187,7 @@ private fun WidgetFrame(
     val preview by rememberUpdatedState(onPreview)
     val drop by rememberUpdatedState(onDrop)
     val cancel by rememberUpdatedState(onCancel)
-    val name = stringResource(if (widget.appWidgetId == null) R.string.widget_clock else R.string.widget)
+    val name = stringResource(widget.builtIn?.label ?: R.string.widget)
     val editLabel = stringResource(R.string.edit_widgets)
 
     Box(

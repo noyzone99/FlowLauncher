@@ -2,6 +2,7 @@ package dev.noyzone99.flowlauncher.ui.home
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -51,8 +52,8 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -88,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.noyzone99.flowlauncher.MainActivity
 import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.data.LauncherTree
 import dev.noyzone99.flowlauncher.domain.editor.NodeEdit
@@ -100,8 +102,10 @@ import dev.noyzone99.flowlauncher.domain.model.LauncherConfig
 import dev.noyzone99.flowlauncher.domain.model.LauncherNode
 import dev.noyzone99.flowlauncher.domain.model.MAX_FAVORITES
 import dev.noyzone99.flowlauncher.domain.model.NodeTree
+import dev.noyzone99.flowlauncher.domain.widget.BuiltInWidget
 import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
 import dev.noyzone99.flowlauncher.domain.widget.WidgetPlacement
+import dev.noyzone99.flowlauncher.domain.widget.builtIn
 import dev.noyzone99.flowlauncher.platform.SystemIntents
 import dev.noyzone99.flowlauncher.ui.common.LocalCatalog
 import dev.noyzone99.flowlauncher.ui.common.LocalHaptics
@@ -126,6 +130,8 @@ import dev.noyzone99.flowlauncher.ui.theme.LocalWallpaperPalette
 import dev.noyzone99.flowlauncher.ui.widgets.WidgetArea
 import dev.noyzone99.flowlauncher.ui.widgets.WidgetCells
 import dev.noyzone99.flowlauncher.ui.widgets.WidgetPicker
+import dev.noyzone99.flowlauncher.ui.widgets.WidgetSettingsSheet
+import dev.noyzone99.flowlauncher.ui.widgets.label
 import dev.noyzone99.flowlauncher.ui.widgets.rememberWidgetInstaller
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -157,6 +163,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val view = LocalView.current
+    val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val palette = LocalWallpaperPalette.current
@@ -171,6 +178,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
     var folderEditing by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf<PickerRequest?>(null) }
     var pickingWidget by remember { mutableStateOf(false) }
+    var styling by remember { mutableStateOf<BuiltInWidget?>(null) }
     var renaming by remember { mutableStateOf<List<String>?>(null) }
     var menuAt by remember { mutableStateOf<Offset?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -210,6 +218,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         folderEditing = false
         picker = null
         pickingWidget = false
+        styling = null
         renaming = null
         menuAt = null
         flow.reset()
@@ -304,7 +313,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         val zones = remember(geometry, config.widgets) {
             object : HomeZones {
                 val cells = WidgetCells.of(geometry.widgets.width, geometry.widgets.height, Density(1f))
-                val hosted = config.widgets.filter { it.appWidgetId != null }.map { cells.bounds(it).translate(geometry.widgets.topLeft) }
+                val hosted = config.widgets.filter { it.builtIn != BuiltInWidget.Clock }.map { cells.bounds(it).translate(geometry.widgets.topLeft) }
                 override fun ownedByWidget(point: Offset) = hosted.any { point in it }
                 override fun reservedToDrawer(point: Offset) = geometry.inDrawerZone(point)
             }
@@ -379,6 +388,8 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                 )
                 WidgetArea(
                     widgets = config.widgets,
+                    clock = config.clock,
+                    player = config.player,
                     host = services.widgets,
                     editing = mode == HomeMode.EditWidgets,
                     selectedId = selectedWidget,
@@ -487,18 +498,30 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             val selected = config.widgets.firstOrNull { it.id == selectedWidget }
             val name = when {
                 selected == null -> stringResource(R.string.edit_widgets)
-                selected.appWidgetId == null -> stringResource(R.string.widget_clock)
+                selected.appWidgetId == null -> stringResource(selected.builtIn?.label ?: R.string.widget)
                 else -> services.widgets.info(selected.appWidgetId)?.loadLabel(context.packageManager) ?: stringResource(R.string.widget)
+            }
+            val configurable = remember(selected?.id) {
+                selected != null && (selected.appWidgetId == null || services.widgets.info(selected.appWidgetId)?.let(services.widgets::hasSettings) == true)
             }
             EditPanel(
                 title = name,
                 subtitle = stringResource(if (selected == null) R.string.widgets_hint else R.string.widget_selected_hint),
-                actions = listOf(
-                    PanelAction(PanelIcons.Add, stringResource(R.string.widget_add)) { pickingWidget = true },
-                    PanelAction(PanelIcons.Remove, stringResource(R.string.remove), selected != null) {
+                actions = buildList {
+                    add(PanelAction(PanelIcons.Add, stringResource(R.string.widget_add)) { pickingWidget = true })
+                    if (selected != null && configurable) {
+                        add(PanelAction(PanelIcons.Settings, stringResource(R.string.widget_settings)) {
+                            val opened = when (val id = selected.appWidgetId) {
+                                null -> { styling = selected.builtIn; true }
+                                else -> activity != null && services.widgets.configure(activity, id, MainActivity.REQUEST_WIDGET_SETTINGS)
+                            }
+                            if (!opened) message(R.string.launch_failed)
+                        })
+                    }
+                    add(PanelAction(PanelIcons.Remove, stringResource(R.string.remove), selected != null) {
                         selected?.let { removeWidget(it, name) }
-                    },
-                ),
+                    })
+                },
                 onDone = ::leaveEditing,
             )
         }
@@ -602,13 +625,27 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             WidgetPicker(
                 host = services.widgets,
                 cells = cells,
-                clockAvailable = config.widgets.none { it.id == WidgetGrid.CLOCK_ID },
+                builtIn = BuiltInWidget.entries.filter { widget -> config.widgets.none { it.builtIn == widget } },
                 onDismiss = { pickingWidget = false },
-                onClock = {
-                    val updated = WidgetGrid.add(config.widgets, WidgetGrid.clock)
-                    if (updated == null) message(R.string.widget_no_space) else services.store.update { it.copy(widgets = updated) }
+                onBuiltIn = { widget ->
+                    val updated = WidgetGrid.add(config.widgets, widget.initial)
+                    if (updated == null) {
+                        message(R.string.widget_no_space)
+                    } else {
+                        services.store.update { it.copy(widgets = updated) }
+                        selectedWidget = widget.initial.id
+                    }
                 },
                 onPick = { installer.install(it.info) },
+            )
+        }
+        styling?.let { widget ->
+            WidgetSettingsSheet(
+                widget = widget,
+                config = config,
+                // Never less than half of the screen, for the shortest ones.
+                maxHeight = (height - geometry.widgets.bottom).coerceAtLeast(height / 2).dp,
+                onDismiss = { styling = null },
             )
         }
         renaming?.let { path ->

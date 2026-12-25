@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,7 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.data.normalizedForSearch
-import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
+import dev.noyzone99.flowlauncher.domain.widget.BuiltInWidget
 import dev.noyzone99.flowlauncher.platform.WidgetHost
 import dev.noyzone99.flowlauncher.platform.WidgetProvider
 import dev.noyzone99.flowlauncher.ui.common.SearchField
@@ -57,15 +58,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Catalog of the widgets available on the device, plus the clock of the launcher. */
+/** Catalog of the widgets available on the device, starting with the ones of the launcher. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WidgetPicker(
     host: WidgetHost,
     cells: WidgetCells,
-    clockAvailable: Boolean,
+    builtIn: List<BuiltInWidget>,
     onDismiss: () -> Unit,
-    onClock: () -> Unit,
+    onBuiltIn: (BuiltInWidget) -> Unit,
     onPick: (WidgetProvider) -> Unit,
 ) {
     val sheet = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
@@ -77,6 +78,9 @@ fun WidgetPicker(
         val text = query.normalizedForSearch().trim()
         providers.orEmpty().filter { text in it.appLabel.normalizedForSearch() || text in it.label.normalizedForSearch() }
     }
+
+    val names = builtIn.associateWith { stringResource(it.label) }
+    val ours = builtIn.filter { query.normalizedForSearch().trim() in names.getValue(it).normalizedForSearch() }
 
     fun finish(action: () -> Unit) {
         scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss(); action() }
@@ -95,11 +99,10 @@ fun WidgetPicker(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (clockAvailable && query.isBlank()) {
-                        item {
-                            WidgetCard(stringResource(R.string.widget_clock), stringResource(R.string.app_name), WidgetGrid.clock.w, WidgetGrid.clock.h, null, { finish(onClock) }) {
-                                Icon(Icons.Rounded.Schedule, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-                            }
+                    items(ours, key = { it.name }) { widget ->
+                        val size = widget.initial
+                        WidgetCard(stringResource(widget.label), stringResource(R.string.app_name), size.w, size.h, stringResource(widget.description), { finish { onBuiltIn(widget) } }) {
+                            Icon(widget.icon, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                     items(shown, key = { "${it.info.provider.flattenToString()}#${it.info.profile.hashCode()}" }) { provider ->
@@ -177,5 +180,17 @@ private fun WidgetPreview(provider: WidgetProvider) {
         Image(bitmap, null, contentScale = ContentScale.Fit)
     }
 }
+
+private val BuiltInWidget.icon
+    get() = when (this) {
+        BuiltInWidget.Clock -> Icons.Rounded.Schedule
+        BuiltInWidget.Player -> Icons.Rounded.MusicNote
+    }
+
+private val BuiltInWidget.description
+    get() = when (this) {
+        BuiltInWidget.Clock -> R.string.widget_clock_text
+        BuiltInWidget.Player -> R.string.widget_player_text
+    }
 
 private const val MAX_PREVIEW = 480f
