@@ -37,6 +37,7 @@
     <string name="app_info">Informazioni app</string>
     <string name="add_to_home">Aggiungi alla Home</string>
     <string name="added_to_home">Aggiunta alla Home</string>
+    <string name="close_apps">Chiudi la lista delle app</string>
     <string name="search_apps">Cerca app</string>
     <string name="search_widgets">Cerca widget</string>
     <string name="search_clear">Cancella ricerca</string>

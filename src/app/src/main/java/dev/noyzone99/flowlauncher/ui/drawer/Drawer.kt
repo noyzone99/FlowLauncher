@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -24,9 +25,11 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.AddHome
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -172,13 +175,28 @@ fun Drawer(
                     )
                 }
             }
-            SearchField(
-                state = search,
-                placeholder = stringResource(R.string.search_apps),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).pointerInput(Unit) {},
-                fieldModifier = Modifier.focusRequester(focus),
-                onSearch = { apps.firstOrNull()?.takeIf { query.isNotBlank() }?.let { onLaunch(it.key, null) } },
-            )
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 10.dp).pointerInput(Unit) {},
+                horizontalArrangement = Arrangement.Absolute.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Closes the list from any position, under the thumb of the chosen hand.
+                val close = @Composable {
+                    FilledTonalIconButton(state::close, Modifier.size(56.dp)) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.close_apps), Modifier.size(28.dp))
+                    }
+                }
+                val right = preferences.hand == Hand.Right
+                if (!right) close()
+                SearchField(
+                    state = search,
+                    placeholder = stringResource(R.string.search_apps),
+                    modifier = Modifier.weight(1f),
+                    fieldModifier = Modifier.focusRequester(focus),
+                    onSearch = { apps.firstOrNull()?.takeIf { query.isNotBlank() }?.let { onLaunch(it.key, null) } },
+                )
+                if (right) close()
+            }
         }
     }
 }
