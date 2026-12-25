@@ -9,7 +9,6 @@ import dev.noyzone99.flowlauncher.domain.widget.builtIn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WidgetStylesTest {
@@ -34,15 +33,13 @@ class WidgetStylesTest {
 
     @Test
     fun controlsGiveWayInOrderOfImportance() {
-        fun fit(width: Float, extras: Int, secondRow: Boolean = false) =
-            PlayerControls.fit(width, 56f, 44f, previous = true, next = true, extras = extras, secondRow = secondRow)
-        assertEquals(PlayerControls(false, false, 0, 0, 0), fit(60f, 3))
-        assertEquals(PlayerControls(false, true, 0, 0, 0), fit(100f, 3))
-        assertEquals(PlayerControls(true, true, 0, 0, 0), fit(150f, 3))
-        assertEquals(PlayerControls(true, true, 1, 1, 0), fit(232f, 3))
-        assertEquals(PlayerControls(true, true, 2, 1, 0), fit(300f, 3))
-        assertEquals(PlayerControls(true, true, 0, 0, 5), fit(240f, 5, secondRow = true))
-        assertTrue(PlayerControls.fit(400f, 56f, 44f, previous = false, next = false, extras = 1, secondRow = false).before == 1)
+        fun fit(width: Float, extras: Int) = PlayerControls.fit(width, 56f, 44f, previous = true, next = true, extras = extras)
+        assertEquals(PlayerControls(false, false, 0, 0), fit(60f, 3))
+        assertEquals(PlayerControls(false, true, 0, 0), fit(100f, 3))
+        assertEquals(PlayerControls(true, true, 0, 0), fit(150f, 3))
+        assertEquals(PlayerControls(true, true, 1, 1), fit(232f, 3))
+        assertEquals(PlayerControls(true, true, 2, 1), fit(300f, 3))
+        assertEquals(PlayerControls(false, false, 1, 0), PlayerControls.fit(400f, 56f, 44f, previous = false, next = false, extras = 1))
     }
 
     @Test
