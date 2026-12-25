@@ -1,5 +1,6 @@
 package dev.noyzone99.flowlauncher.ui.editor
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +20,7 @@ import dev.noyzone99.flowlauncher.domain.model.LauncherNode
 @Composable
 fun rememberLabelHeight(): Dp = with(LocalDensity.current) { 17.sp.toDp() }
 
-/** Grid used by folders and editors. It has the height of its contents, so the caller can scroll it. */
+/** Grid used by folders and editors. It has the height of its contents, so the caller can scroll it with [scroll]. */
 @Composable
 fun NodeGrid(
     nodes: List<LauncherNode>,
@@ -30,6 +31,7 @@ fun NodeGrid(
     iconSize: Dp = 58.dp,
     minCell: Dp = 92.dp,
     moveOut: MoveOutTarget? = null,
+    scroll: ScrollState? = null,
 ) {
     val labelHeight = rememberLabelHeight()
     val density = LocalDensity.current
@@ -62,6 +64,7 @@ fun NodeGrid(
                 actions = actions,
                 modifier = Modifier.fillMaxWidth().height(rowHeight * rows),
                 moveOut = moveOut,
+                scroll = scroll,
             )
         }
     }

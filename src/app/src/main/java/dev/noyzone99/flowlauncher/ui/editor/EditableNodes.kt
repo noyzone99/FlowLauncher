@@ -6,6 +6,7 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,12 +35,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,6 +65,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
 import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.domain.editor.DropTargets
@@ -111,6 +113,16 @@ class NodeDragState(private val scope: CoroutineScope, private val haptics: Hapt
     private var pending = NONE
     private var latch: Offset? = null
 
+    /** While the contents scroll under the finger nothing is chosen, only the icon follows. */
+    var scrolling = false
+        set(value) {
+            field = value
+            if (value) scrolled = true
+        }
+
+    /** After a scroll the original place may be out of sight, so any point leads to the closest one. */
+    private var scrolled = false
+
     /** Distance the finger has to travel before a finished reorder may turn into a merge. */
     var latchDistance = 0f
     var slots = emptyList<Rect>()
@@ -140,6 +152,7 @@ class NodeDragState(private val scope: CoroutineScope, private val haptics: Hapt
     fun move(point: Offset, bounds: Rect, nestedLimit: Int, moveOut: MoveOutTarget?, outside: Boolean) {
         if (!isDragging) return
         pointer = point
+        if (scrolling) return pause()
         latch?.let { if ((point - it).getDistance() > latchDistance) latch = null }
 
         if (moveOut != null && moveOut.hovered != outside) {
@@ -154,10 +167,17 @@ class NodeDragState(private val scope: CoroutineScope, private val haptics: Hapt
             merge = next
             if (next != NONE) haptics.step()
         }
+        val reach = if (scrolled) DropTargets.WIDE_REACH else DropTargets.REACH
         val insertion = if (outside || target != null) null else {
-            DropTargets.insertionTarget(point, DropTargets.insertionZones(slots, order, dragged, bounds), icons)
+            DropTargets.insertionTarget(point, DropTargets.insertionZones(slots, order, dragged, bounds, reach), icons)
         }
         schedule(insertion ?: NONE)
+    }
+
+    private fun pause() {
+        dwell?.cancel()
+        pending = NONE
+        merge = NONE
     }
 
     private fun schedule(index: Int) {
@@ -193,11 +213,11 @@ class NodeDragState(private val scope: CoroutineScope, private val haptics: Hapt
     }
 
     private fun stop() {
-        dwell?.cancel()
-        pending = NONE
+        pause()
         dragged = NONE
-        merge = NONE
         latch = null
+        scrolling = false
+        scrolled = false
     }
 
     companion object {
@@ -225,7 +245,8 @@ class NodeActions(
 /**
  * Icons placed on fixed [slots], given in px as the areas of the icons. The same component draws
  * the favorites on their arcs and the grids of folders and editors: tap, long press and drag are
- * identical everywhere. Touches outside the icons are left to whatever is behind.
+ * identical everywhere. Touches outside the icons are left to whatever is behind. When the icons are
+ * inside a scrolling container, [scroll] lets a drag towards its edges reach the hidden ones.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -244,6 +265,7 @@ fun EditableNodes(
     selectedKey: String? = null,
     enabled: Boolean = true,
     moveOut: MoveOutTarget? = null,
+    scroll: ScrollState? = null,
 ) {
     if (slots.size != nodes.size) return
     val drag = rememberNodeDragState()
@@ -260,6 +282,42 @@ fun EditableNodes(
 
     fun windowBounds(rect: Rect): Rect =
         container?.takeIf { it.isAttached }?.let { rect.translate(it.boundsInWindow(clipBounds = false).topLeft) } ?: rect
+
+    fun dragTo(point: Offset) {
+        val area = container ?: return
+        drag.move(
+            point = point,
+            bounds = Rect(Offset.Zero, area.size.toSize()),
+            nestedLimit = currentLimit,
+            moveOut = currentMoveOut,
+            outside = currentMoveOut?.windowBounds?.contains(windowBounds(Rect(point, 0f)).topLeft) == true,
+        )
+    }
+
+    if (scroll != null) {
+        val edge = with(LocalDensity.current) { SCROLL_EDGE.toPx() }
+        val speed = with(LocalDensity.current) { SCROLL_SPEED.toPx() }
+        LaunchedEffect(drag.isDragging, scroll) {
+            if (!drag.isDragging) return@LaunchedEffect
+            var last = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                val seconds = (now - last) / 1e9f
+                last = now
+                val area = container?.takeIf { it.isAttached } ?: continue
+                val visible = area.boundsInWindow().translate(-area.boundsInWindow(clipBounds = false).topLeft)
+                val push = if (currentMoveOut?.hovered == true) 0f else DropTargets.edgePush(drag.pointer.y, visible.top, visible.bottom, edge)
+                val moved = if (push == 0f) 0f else scroll.dispatchRawDelta(push * speed * seconds)
+                if (moved != 0f) {
+                    drag.scrolling = true
+                    dragTo(drag.pointer + Offset(0f, moved))
+                } else if (drag.scrolling && (push == 0f || !scroll.canScroll(push))) {
+                    drag.scrolling = false
+                    dragTo(drag.pointer)
+                }
+            }
+        }
+    }
 
     Box(
         modifier
@@ -310,13 +368,7 @@ fun EditableNodes(
                                 break
                             }
                             change.consume()
-                            drag.move(
-                                point = change.position,
-                                bounds = Rect(Offset.Zero, Size(size.width.toFloat(), size.height.toFloat())),
-                                nestedLimit = currentLimit,
-                                moveOut = currentMoveOut,
-                                outside = currentMoveOut?.windowBounds?.contains(windowBounds(Rect(change.position, 0f)).topLeft) == true,
-                            )
+                            dragTo(change.position)
                         }
                     } finally {
                         if (!finished) drag.restore()
@@ -340,6 +392,12 @@ fun EditableNodes(
         }
     }
 }
+
+private fun ScrollState.canScroll(direction: Float) = if (direction > 0f) canScrollForward else canScrollBackward
+
+/** Height of the areas that scroll the contents during a drag, and speed per second at their end. */
+private val SCROLL_EDGE = 72.dp
+private val SCROLL_SPEED = 720.dp
 
 /** The release of a still finger, or null when it moves away or someone else takes the touch. */
 private suspend fun AwaitPointerEventScope.awaitTap(down: PointerInputChange): PointerInputChange? {

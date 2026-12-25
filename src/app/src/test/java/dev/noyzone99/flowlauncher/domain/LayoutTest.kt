@@ -92,6 +92,16 @@ class LayoutTest {
     }
 
     @Test
+    fun draggingNearTheEndsScrollsTheContents() {
+        assertEquals(0f, DropTargets.edgePush(500f, 0f, 1000f, 100f), 0f)
+        assertEquals(0.5f, DropTargets.edgePush(950f, 0f, 1000f, 100f), 1e-4f)
+        assertEquals(-1f, DropTargets.edgePush(-40f, 0f, 1000f, 100f), 0f)
+        assertEquals(1f, DropTargets.edgePush(1200f, 0f, 1000f, 100f), 0f)
+        // In a short area the middle never scrolls.
+        assertEquals(0f, DropTargets.edgePush(75f, 0f, 150f, 100f), 0f)
+    }
+
+    @Test
     fun widgetsMakeRoomWithoutOverlapping() {
         val a = WidgetPlacement("a", 0, 2, 2, 2)
         val b = WidgetPlacement("b", 2, 2, 2, 2)

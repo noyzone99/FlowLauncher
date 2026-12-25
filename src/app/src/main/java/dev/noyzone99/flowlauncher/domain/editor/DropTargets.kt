@@ -13,6 +13,12 @@ object DropTargets {
     /** Share of the icon reserved to merging. */
     private const val CORE = 0.9f
 
+    /** Distance at which a free point attracts the finger, in icons. */
+    const val REACH = 0.68f
+
+    /** Covers the whole space around the icons. */
+    const val WIDE_REACH = 1.1f
+
     fun projectedOrder(count: Int, from: Int, to: Int): List<Int> =
         (0 until count).toMutableList().apply { add(to, removeAt(from)) }
 
@@ -33,9 +39,9 @@ object DropTargets {
 
     /**
      * Free points between consecutive icons for the current preview. [order] lists the original
-     * indices in display order, [slots] are the fixed icon areas.
+     * indices in display order, [slots] are the fixed icon areas, [reach] sizes the zones.
      */
-    fun insertionZones(slots: List<Rect>, order: List<Int>, dragged: Int, bounds: Rect): List<InsertionZone> {
+    fun insertionZones(slots: List<Rect>, order: List<Int>, dragged: Int, bounds: Rect, reach: Float = REACH): List<InsertionZone> {
         val icons = order.mapIndexed { position, item -> item to slots[position] }
         val rest = icons.filter { it.first != dragged }.map { it.second }
         val current = order.indexOf(dragged)
@@ -71,7 +77,7 @@ object DropTargets {
                     )
                 }
                 .firstOrNull { point -> rest.none { inCore(point, it) } }
-                ?.let { InsertionZone(index, it, anchor.width * 0.68f) }
+                ?.let { InsertionZone(index, it, anchor.width * reach) }
         }
     }
 
@@ -81,6 +87,17 @@ object DropTargets {
             .filter { (zone, distance) -> distance <= zone.radius }
             .minByOrNull { it.second }
             ?.first?.index
+    }
+
+    /** Scrolling requested by a finger at [y]: from -1 to 1 near the ends of the visible area, 0 elsewhere. */
+    fun edgePush(y: Float, top: Float, bottom: Float, edge: Float): Float {
+        val reach = minOf(edge, (bottom - top) / 3f)
+        if (reach <= 0f) return 0f
+        return when {
+            y < top + reach -> -((top + reach - y) / reach).coerceAtMost(1f)
+            y > bottom - reach -> ((y - bottom + reach) / reach).coerceAtMost(1f)
+            else -> 0f
+        }
     }
 
     private fun Offset.normalized(): Offset {

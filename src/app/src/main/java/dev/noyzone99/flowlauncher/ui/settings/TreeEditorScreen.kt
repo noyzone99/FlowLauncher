@@ -159,7 +159,8 @@ fun TreeEditorScreen(tree: LauncherTree, config: LauncherConfig, onBack: () -> U
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            val scroll = rememberScrollState()
+            Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Breadcrumbs(stringResource(if (tree == LauncherTree.Home) R.string.home else R.string.flow_title), folders) { depth ->
                     requested = path.take(depth)
                 }
@@ -198,6 +199,7 @@ fun TreeEditorScreen(tree: LauncherTree, config: LauncherConfig, onBack: () -> U
                                     },
                                 ),
                                 moveOut = moveOut.takeIf { path.isNotEmpty() },
+                                scroll = scroll,
                             )
                         }
                     }

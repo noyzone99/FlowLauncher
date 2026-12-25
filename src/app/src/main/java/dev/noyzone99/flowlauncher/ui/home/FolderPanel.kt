@@ -104,9 +104,10 @@ fun FolderPanel(
                 ) { level ->
                     // The outgoing level keeps its last contents while it leaves.
                     val shown = if (level == path) folder else remember { folder }
+                    val scroll = rememberScrollState()
                     Column(
                         Modifier.fillMaxWidth().heightIn(min = 130.dp, max = 430.dp)
-                            .verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
+                            .verticalScroll(scroll).padding(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         if (shown.children.isEmpty()) {
                             Text(
@@ -116,7 +117,7 @@ fun FolderPanel(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
-                        NodeGrid(shown.children, editing, Int.MAX_VALUE, actions, moveOut = moveOut)
+                        NodeGrid(shown.children, editing, Int.MAX_VALUE, actions, moveOut = moveOut, scroll = scroll)
                     }
                 }
             }
