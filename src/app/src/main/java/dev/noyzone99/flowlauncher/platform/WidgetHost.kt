@@ -67,8 +67,12 @@ class WidgetHost(private val context: Context) {
         return info.configure != null && info.widgetFeatures and optional != optional
     }
 
+    /** Whether the settings of a placed widget can be opened again. */
+    fun hasSettings(info: AppWidgetProviderInfo): Boolean =
+        info.configure != null && info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
+
     fun configure(activity: Activity, appWidgetId: Int, requestCode: Int): Boolean = try {
-        host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, requestCode, null)
+        host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, requestCode, SystemIntents.foregroundLaunch())
         true
     } catch (_: ActivityNotFoundException) {
         false

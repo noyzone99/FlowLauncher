@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         services.widgets.startListening()
+        services.notifications.refresh()
     }
 
     override fun onStop() {
@@ -72,6 +73,9 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val REQUEST_CONFIGURE_WIDGET = 4107
+
+        /** Settings of a widget already placed: whatever the result, it stays where it is. */
+        const val REQUEST_WIDGET_SETTINGS = 4108
 
         /** Name of the [HomeMode] to open. */
         const val EXTRA_EDIT = "dev.noyzone99.flowlauncher.EDIT"

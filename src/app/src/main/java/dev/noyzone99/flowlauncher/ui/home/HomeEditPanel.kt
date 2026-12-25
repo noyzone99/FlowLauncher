@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -92,4 +93,5 @@ object PanelIcons {
     val Open = Icons.Rounded.FolderOpen
     val Remove = Icons.Rounded.RemoveCircleOutline
     val Replace = Icons.Rounded.SwapHoriz
+    val Settings = Icons.Rounded.Tune
 }
