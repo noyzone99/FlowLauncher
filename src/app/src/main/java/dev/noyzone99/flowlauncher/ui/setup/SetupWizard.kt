@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -107,19 +108,19 @@ private enum class Feedback { None, Accepted, Rejected }
 
 /**
  * Guided calibration. Nothing is stored until the last confirmation, so leaving halfway keeps the
- * previous profile; on the first run skipping completes the setup with the default one. With
- * [arcsOnly] it only places the arcs of the Home.
+ * previous profile; on the first run skipping completes the setup with the default one. Later every
+ * step can keep what it already has, to change only a part.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SetupWizard(config: LauncherConfig, firstRun: Boolean, arcsOnly: Boolean = false, onClose: () -> Unit) {
+fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) {
     val services = LocalServices.current
     val catalog = LocalCatalog.current
     val haptics = LocalHaptics.current
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val steps = remember {
-        if (arcsOnly) listOf(WizardStep.Reach, WizardStep.Arcs) else WizardStep.entries.filter { it != WizardStep.DefaultHome || (firstRun && !SystemIntents.isDefaultHome(context)) }
+        WizardStep.entries.filter { it != WizardStep.DefaultHome || (firstRun && !SystemIntents.isDefaultHome(context)) }
     }
     var position by remember { mutableIntStateOf(0) }
     var hand by remember { mutableStateOf(config.preferences.hand) }
@@ -133,7 +134,7 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, arcsOnly: Boolean = f
     fun finish(profile: GestureProfile?) {
         services.store.update {
             it.copy(
-                gestureProfile = if (arcsOnly) it.gestureProfile else profile,
+                gestureProfile = profile,
                 arcs = arcs,
                 preferences = it.preferences.copy(hand = hand, setupCompleted = true),
             )
@@ -155,8 +156,11 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, arcsOnly: Boolean = f
         val geometry = remember(maxWidth, maxHeight, status, navigation, labelHeight, hand) {
             HomeGeometry(maxWidth.value, maxHeight.value, status.value, navigation.value, labelHeight.value, hand)
         }
-        val profile = remember(samples.toMap(), maxWidth, maxHeight, density) {
-            Calibration.learn(samples, maxWidth.value, maxHeight.value, density)
+        val profile = remember(samples.toMap(), hand, maxWidth, maxHeight, density) {
+            val previous = config.gestureProfile?.let { if (hand == config.preferences.hand) it else it.mirrored() }
+            val changed = samples.any { (gesture, recorded) -> gesture != CalibrationGesture.Reach && recorded.isNotEmpty() }
+            val current = previous ?: if (firstRun) null else GestureProfile.default(maxWidth.value, maxHeight.value, density)
+            if (changed) Calibration.learn(samples, maxWidth.value, maxHeight.value, density, current) else previous
         }
 
         fun advance() = if (position == steps.lastIndex) finish(profile) else go(position + 1)
@@ -211,10 +215,19 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, arcsOnly: Boolean = f
                         TextButton({ manual = true; go(position + 1) }, Modifier.padding(horizontal = 12.dp)) { Text(stringResource(R.string.arcs_manual)) }
                     }
                     WizardButtons {
-                        OutlinedButton({ samples[gesture] = recorded.dropLast(1); feedback = Feedback.None }, enabled = recorded.isNotEmpty()) {
-                            Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(ButtonDefaults.IconSize))
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(stringResource(R.string.wizard_undo_last))
+                        if (recorded.isEmpty() && !firstRun) {
+                            FilledTonalButton({
+                                // Without a new arc there is nothing to try either.
+                                val reach = gesture == CalibrationGesture.Reach
+                                if (reach) arcs = config.arcs
+                                go(position + if (reach) 2 else 1)
+                            }) { Text(stringResource(R.string.wizard_keep)) }
+                        } else {
+                            OutlinedButton({ samples[gesture] = recorded.dropLast(1); feedback = Feedback.None }, enabled = recorded.isNotEmpty()) {
+                                Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(ButtonDefaults.IconSize))
+                                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                                Text(stringResource(R.string.wizard_undo_last))
+                            }
                         }
                         Button(
                             {

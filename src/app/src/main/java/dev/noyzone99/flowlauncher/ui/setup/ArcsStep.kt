@@ -57,7 +57,7 @@ import dev.noyzone99.flowlauncher.ui.common.dominantEdgeExclusion
 import dev.noyzone99.flowlauncher.ui.home.HomeGeometry
 import kotlin.math.roundToInt
 
-/** A full Home of blank apps: touching them all proves that the arcs are within reach. */
+/** A full Home of blank apps: touching some of them is enough to judge whether the arcs are within reach. */
 @Composable
 fun ArcsStep(
     geometry: HomeGeometry,
@@ -102,6 +102,7 @@ fun ArcsStep(
                     text = when {
                         all -> stringResource(R.string.arcs_reached_all)
                         closest -> stringResource(R.string.arcs_closest)
+                        reached.isEmpty() -> stringResource(R.string.arcs_waiting)
                         else -> stringResource(R.string.arcs_reached, reached.size, MAX_FAVORITES)
                     },
                     error = false,
@@ -110,15 +111,14 @@ fun ArcsStep(
                 )
                 WizardButtons(side) {
                     OutlinedButton({ onManual(true) }) { Text(stringResource(R.string.arcs_manual)) }
-                    if (all || closest) {
-                        Button(onDone) { Text(forward) }
-                    } else {
+                    if (!all && !closest) {
                         FilledTonalButton({
                             // Both arcs come closer together and the test starts again.
                             reached = emptySet()
                             onArcs(geometry.area.nearest(HomeArcs(arcs.inner * CLOSER, arcs.outer * CLOSER)))
                         }) { Text(stringResource(R.string.arcs_too_far)) }
                     }
+                    Button(onDone, enabled = reached.isNotEmpty() || closest) { Text(forward) }
                 }
             }
         }
