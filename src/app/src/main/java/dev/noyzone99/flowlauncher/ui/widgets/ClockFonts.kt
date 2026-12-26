@@ -90,8 +90,8 @@ class ClockFitter(private val measurer: TextMeasurer, private val density: Densi
 
     /** [sample] has the shape of the time, with the digits replaced by zeros. Sizes are in px. */
     fun fit(style: ClockStyle, sample: String, width: Float, height: Float, largest: Float): TextStyle {
-        val lines = if (style.layout == ClockLayout.Stacked) 2 else 1
-        val text = if (lines == 2) "00" else sample
+        val lines = if (style.layout != ClockLayout.Stacked) 1 else if (style.showSeconds) 3 else 2
+        val text = if (lines > 1) "00" else sample
         var size = minOf(height / lines / style.font.lineHeight, largest) * style.size
         var axis = style.width
         var spacing = style.spacing

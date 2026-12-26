@@ -77,6 +77,7 @@ import dev.noyzone99.flowlauncher.ui.common.withShadow
 import dev.noyzone99.flowlauncher.ui.theme.LocalWallpaperPalette
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -90,7 +91,10 @@ fun ClockWidget(style: ClockStyle, interactive: Boolean, modifier: Modifier = Mo
     val locale = LocalConfiguration.current.locales[0]
     val density = LocalDensity.current
     val palette = LocalWallpaperPalette.current
-    val now by rememberCurrentTime()
+    val time by rememberCurrentTime(style.showSeconds)
+    // Only the digits change every second.
+    val now = remember(time.truncatedTo(ChronoUnit.MINUTES)) { time.truncatedTo(ChronoUnit.MINUTES) }
+    val seconds = if (style.showSeconds) "%02d".format(locale, time.second) else null
     val hours24 = DateFormat.is24HourFormat(context)
     val hours = now.format(remember(locale, hours24) { DateTimeFormatter.ofPattern(if (hours24) "HH" else "h", locale) })
     val minutes = now.format(remember(locale) { DateTimeFormatter.ofPattern("mm", locale) })
@@ -110,20 +114,28 @@ fun ClockWidget(style: ClockStyle, interactive: Boolean, modifier: Modifier = Mo
         // In a small widget the date is enough.
         val shownFacts = if (lines < 2 || beside || maxHeight >= 104.dp) facts else emptyList()
         val rows = if (beside) 0 else (if (style.showDate) 1 else 0) + (if (shownFacts.isNotEmpty()) 1 else 0)
-        val timeWidth = (if (beside) maxWidth * 0.56f else maxWidth) - 16.dp
-        val face = remember(style, constraints, hours.length, rows, beside, density) {
+        val share = if (seconds == null) 0.56f else 0.64f
+        val timeWidth = (if (beside) maxWidth * share else maxWidth) - 16.dp
+        val sample = "0".repeat(hours.length) + if (seconds == null) ":00" else ":00:00"
+        val face = remember(style, constraints, sample, rows, beside, density) {
             with(density) {
                 ClockFitter(measurer, density).fit(
                     style = style,
-                    sample = "0".repeat(hours.length) + ":00",
+                    sample = sample,
                     width = timeWidth.toPx(),
                     height = constraints.maxHeight - rows * (LINE.toPx() + 4.dp.toPx()) - 6.dp.toPx(),
                     largest = (if (style.layout == ClockLayout.Stacked) 150.dp else 128.dp).toPx(),
                 )
             }
         }
-        val detailsWidth = maxWidth * 0.44f - 8.dp
-        val time: @Composable () -> Unit = {
+        val detailsWidth = maxWidth * (1f - share) - 8.dp
+        // Some fonts have digits of different widths: hours and minutes must not move with the seconds.
+        val steady = if (seconds == null) {
+            0.dp
+        } else {
+            remember(face, hours, minutes) { with(density) { measurer.measure("$hours:$minutes:00", face, softWrap = false).size.width.toDp() } }
+        }
+        val clock: @Composable () -> Unit = {
             val first = if (style.color == ClockColor.Accent) palette.accent else palette.content
             val second = if (style.color == ClockColor.Wallpaper) palette.content else palette.accent
             val stacked = style.layout == ClockLayout.Stacked
@@ -137,12 +149,13 @@ fun ClockWidget(style: ClockStyle, interactive: Boolean, modifier: Modifier = Mo
                 if (stacked) {
                     Text(hours.padStart(2, '0'), Modifier.digitLine(style.font, face), style = digits, color = first, maxLines = 1, softWrap = false)
                     Text(minutes, Modifier.digitLine(style.font, face), style = digits, color = second, maxLines = 1, softWrap = false)
+                    if (seconds != null) Text(seconds, Modifier.digitLine(style.font, face), style = digits, color = second, maxLines = 1, softWrap = false)
                 } else {
                     val text = buildAnnotatedString {
                         withStyle(SpanStyle(first)) { append("$hours:") }
-                        withStyle(SpanStyle(second)) { append(minutes) }
+                        withStyle(SpanStyle(second)) { append(if (seconds == null) minutes else "$minutes:$seconds") }
                     }
-                    Text(text, Modifier.digitLine(style.font, face), style = digits, maxLines = 1, softWrap = false)
+                    Text(text, Modifier.digitLine(style.font, face).widthIn(min = steady), style = digits, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -192,12 +205,12 @@ fun ClockWidget(style: ClockStyle, interactive: Boolean, modifier: Modifier = Mo
                 horizontalArrangement = Arrangement.spacedBy(8.dp, alignment),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                time()
+                clock()
                 Column(Modifier.widthIn(max = detailsWidth), content = details)
             }
         } else {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = alignment) {
-                time()
+                clock()
                 details()
             }
         }
@@ -260,10 +273,22 @@ private fun Modifier.widgetAction(enabled: Boolean, label: String, onClick: () -
         .then(if (enabled) Modifier.clickable(onClickLabel = label, onClick = onClick) else Modifier)
         .padding(horizontal = 8.dp, vertical = 2.dp)
 
-/** Follows the minute ticks of the system instead of keeping a timer alive. */
+/** Follows the minute ticks of the system. A timer runs only for the [seconds], while they are visible. */
 @Composable
-private fun rememberCurrentTime(): State<LocalDateTime> =
-    rememberFromBroadcasts(Intent.ACTION_TIME_TICK, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED) { LocalDateTime.now() }
+private fun rememberCurrentTime(seconds: Boolean): State<LocalDateTime> {
+    val minutes = rememberFromBroadcasts(Intent.ACTION_TIME_TICK, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED) { LocalDateTime.now() }
+    if (!seconds) return minutes
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    return produceState(LocalDateTime.now(), lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = LocalDateTime.now()
+                // Together with the clock of the system, right after each second begins.
+                delay(1000L - System.currentTimeMillis() % 1000)
+            }
+        }
+    }
+}
 
 @Composable
 private fun rememberNextAlarm(): State<AlarmManager.AlarmClockInfo?> =

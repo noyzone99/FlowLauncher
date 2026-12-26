@@ -53,6 +53,7 @@ data class ClockStyle(
     val layout: ClockLayout = ClockLayout.Line,
     val align: ClockAlign = ClockAlign.Start,
     val color: ClockColor = ClockColor.Wallpaper,
+    val showSeconds: Boolean = false,
     val showDate: Boolean = true,
     val showAlarm: Boolean = true,
     val showTimers: Boolean = true,

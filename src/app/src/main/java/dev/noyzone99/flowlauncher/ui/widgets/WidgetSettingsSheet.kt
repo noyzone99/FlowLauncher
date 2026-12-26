@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.rounded.FormatAlignRight
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Category
@@ -152,6 +153,9 @@ private fun ClockSettings(style: ClockStyle, change: ((ClockStyle) -> ClockStyle
         }
     }
     SettingsGroup(stringResource(R.string.clock_arrangement)) {
+        switch(Icons.Rounded.AvTimer, resources.getString(R.string.clock_seconds), resources.getString(R.string.clock_seconds_text), style.showSeconds) { value ->
+            change { it.copy(showSeconds = value) }
+        }
         switch(Icons.Rounded.WidthFull, resources.getString(R.string.clock_fill), resources.getString(R.string.clock_fill_text), style.fill) { value ->
             change { it.copy(fill = value) }
         }
