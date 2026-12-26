@@ -75,7 +75,30 @@ You can chain all of that in a single touch, or do it one gesture at a time. You
 
 FlowLauncher doesn't even ask for the internet permission. No account, no analytics, no ads. Your setup stays on your phone: it is left out of cloud backups and only travels with you on a direct transfer to a new device.
 
-The one sensitive permission is **notification access**, and it's optional. Android requires it to let an app see what is playing and which timers are running, which is what the player and clock widgets need. If you don't grant it, everything else works the same.
+### Permissions
+
+This is everything the app asks for, and why:
+
+- **Notification access**, optional and off until you turn it on: for the player and clock widgets. More on it below.
+- **Expand the status bar** (`EXPAND_STATUS_BAR`): to open the notifications with a swipe down on the home screen.
+- **Alarms** (`SET_ALARM`): to open your alarms from the clock widget. It doesn't create or change any.
+- **Vibration** (`VIBRATE`): for the light buzz on selections, which you can turn off in the settings.
+
+You may also spot a `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` in the APK. The AndroidX libraries add it, it's private to the app and gives access to nothing.
+
+And no permission is needed for this, but it's worth saying: like any launcher, FlowLauncher sees which apps you have installed.
+
+### Notification access
+
+Android only has one switch for this, and it's a broad one: an app that has it *can* read all your notifications. This is what FlowLauncher does with it:
+
+- It checks whether a notification carries media controls, to know which apps are players.
+- It reads the notifications of clock apps, to show your running timers and stopwatches. The text of all the others is left alone.
+- It reads what those players are playing (title, artist, cover) and remembers the last track of up to 8 of them, so the widget can show it and start it again when the app is closed.
+
+Those last tracks are the only thing saved. They stay on your phone, outside any backup, and you can wipe them from the launcher's settings with *Reset → Recent apps*. Without the internet permission, nothing can leave from here.
+
+If you don't grant the access, everything else works the same. And you don't have to take my word for it: it's all in [`NotificationAccess.kt`](src/app/src/main/java/dev/noyzone99/flowlauncher/platform/NotificationAccess.kt) and [`PlayerHistory.kt`](src/app/src/main/java/dev/noyzone99/flowlauncher/platform/PlayerHistory.kt).
 
 ## Install
 
@@ -83,7 +106,7 @@ Signed APKs are published on the [Releases](../../releases) page: download the l
 
 ### If Play Protect blocks it
 
-You may get *App blocked to protect your device*, with no button to go ahead. FlowLauncher asks for [notification access](#privacy), and in some countries Google Play Protect blocks any app that does when it comes from a browser, a chat or a file manager. It doesn't matter that the permission is optional, and I can't get around it without dropping the player and timer features.
+You may get *App blocked to protect your device*, with no button to go ahead. FlowLauncher asks for [notification access](#notification-access), and in some countries Google Play Protect blocks any app that does when it comes from a browser, a chat or a file manager. It doesn't matter that the permission is optional, and I can't get around it without dropping the player and timer features.
 
 There are two ways through.
 
@@ -97,7 +120,14 @@ The same command installs the updates, keeping your setup.
 
 **With the phone alone.** Open the Play Store, tap your picture, then *Play Protect* and the gear, and turn off *Scan apps with Play Protect*. Install the APK, then **turn it back on right away**: while it's off, nothing else gets checked either. It may not be enough on every phone, and in that case adb is the way.
 
-If the notification access switch is greyed out afterwards, try it once, then open FlowLauncher's app info page in Android settings, tap the three dots and choose *Allow restricted settings*.
+### Turning on notification access
+
+It's optional ([here is what it's for](#notification-access)). If you installed the APK from the phone, Android will probably refuse at first, talking about a restricted setting: it does that with apps that don't come from a store. To allow it:
+
+1. Try to turn on notification access once, so that Android shows the warning.
+2. Open Android's *Settings → Apps → FlowLauncher*.
+3. Tap the three dots in the top right and choose *Allow restricted settings*.
+4. Go back and turn on notification access.
 
 ### What you need
 
