@@ -13,6 +13,7 @@ import android.service.media.MediaBrowserService
 import android.util.Log
 import android.view.KeyEvent
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Starts the music in an app that is not playing, like the media controls of the system. */
@@ -37,10 +38,12 @@ class PlayerStarter(private val context: Context, private val access: Notificati
 
     /**
      * Asks the app for the last track, like the system does before keeping its player in the shade.
-     * Whoever has nothing to play again needs to be opened.
+     * Some offer none, but load it by themselves as soon as somebody connects. This can be seen only
+     * when they are closed, so for the others the answer stays open.
      */
     suspend fun ask(packageName: String): Resumption {
         val component = browserOf(packageName) ?: return Resumption.No
+        val running = sessionOf(packageName)?.hasTrack == true
         var refused = false
         val answer = if (resumesByDeclaration(packageName)) Resumption.Yes else connected(component, { refused = true }) { browser ->
             val children = CompletableDeferred<List<MediaBrowser.MediaItem>>()
@@ -55,6 +58,8 @@ class PlayerStarter(private val context: Context, private val access: Notificati
             when {
                 items == null -> Resumption.Unknown
                 items.firstOrNull()?.isPlayable == true -> Resumption.Yes
+                running -> Resumption.Unknown
+                restores(component, MediaController(context, browser.sessionToken), RESTORING_MILLIS) -> Resumption.Loads
                 else -> Resumption.No
             }
         } ?: if (refused) Resumption.Refused else Resumption.Unknown // Closed in the meantime, or too slow.
@@ -63,10 +68,10 @@ class PlayerStarter(private val context: Context, private val access: Notificati
     }
 
     /** From the most direct way to the least one. [started] waits for the app to play. */
-    suspend fun start(packageName: String, started: suspend (Long) -> Boolean): Boolean {
+    suspend fun start(packageName: String, known: Resumption, started: suspend (Long) -> Boolean): Boolean {
         val browser = browserOf(packageName)
         return throughSession(packageName, started) ||
-            browser != null && (throughBrowser(browser, started) || throughButton(browser, started))
+            browser != null && (throughBrowser(browser, known == Resumption.Loads, started) || throughButton(browser, started))
     }
 
     fun open(packageName: String) {
@@ -75,21 +80,53 @@ class PlayerStarter(private val context: Context, private val access: Notificati
 
     /** The app may still have an idle session. */
     private suspend fun throughSession(packageName: String, started: suspend (Long) -> Boolean): Boolean {
-        val session = try {
-            context.getSystemService(MediaSessionManager::class.java).getActiveSessions(access.listener).firstOrNull { it.packageName == packageName }
-        } catch (_: SecurityException) {
-            null
-        } ?: return false
+        val session = sessionOf(packageName)?.takeIf { it.hasTrack } ?: return false
         session.transportControls.play()
         return started(3_000)
     }
 
-    private suspend fun throughBrowser(component: ComponentName, started: suspend (Long) -> Boolean): Boolean =
+    private suspend fun throughBrowser(component: ComponentName, loads: Boolean, started: suspend (Long) -> Boolean): Boolean =
         connected(component) { browser ->
-            MediaController(context, browser.sessionToken).transportControls.play()
-            // The connection keeps the app alive until it has started its own service.
-            started(6_000)
+            val controller = MediaController(context, browser.sessionToken)
+            if (!loads) {
+                controller.transportControls.play()
+                // The connection keeps the app alive until it has started its own service.
+                if (started(4_000)) return@connected true
+            }
+            // Whoever is still loading the last track ignores the first request. These apps rely on the
+            // connection too, so their service has to be started or it would end with it.
+            if (!keep(component) || !restores(component, controller, if (loads) RESTORING_MILLIS else RESTORING_MILLIS / 3)) return@connected false
+            controller.transportControls.play()
+            started(4_000)
         } ?: false
+
+    private fun sessionOf(packageName: String): MediaController? = try {
+        context.getSystemService(MediaSessionManager::class.java).getActiveSessions(access.listener).firstOrNull { it.packageName == packageName }
+    } catch (_: SecurityException) {
+        null
+    }
+
+    private val MediaController.hasTrack get() = !metadata?.description?.title.isNullOrBlank()
+
+    /** Whether the last track appears in the session of an app that was closed. */
+    private suspend fun restores(component: ComponentName, controller: MediaController, patience: Long): Boolean {
+        suspend fun loaded(millis: Long) = withTimeoutOrNull(millis) {
+            while (!controller.hasTrack) delay(200)
+            true
+        } ?: false
+        if (loaded(patience / 3)) return true
+        // A service that was already running does not notice the connection, but it notices this.
+        return keep(component) && loaded(patience * 2 / 3)
+    }
+
+    /** Allowed only while the Home is in front. */
+    private fun keep(component: ComponentName): Boolean = try {
+        context.startService(Intent(service).setComponent(component)) != null
+    } catch (_: IllegalStateException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
 
     private fun browserOf(packageName: String): ComponentName? =
         packages.queryIntentServices(Intent(service).setPackage(packageName), 0).firstOrNull()
@@ -147,6 +184,7 @@ class PlayerStarter(private val context: Context, private val access: Notificati
 
     private companion object {
         const val TAG = "PlayerStarter"
+        const val RESTORING_MILLIS = 12_000L
         const val MEDIA3_LIBRARY = "androidx.media3.session.MediaLibraryService"
     }
 }

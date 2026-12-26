@@ -162,6 +162,10 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
     private var start: Job? = null
     private var inFront = false
 
+    /** Apps that have been asked while closed, which starts them for a moment: once is enough. */
+    private val probed = mutableSetOf<String>()
+    private val probing = mutableSetOf<String>()
+
     /** Session for which each app has already answered whether it can start again. */
     private val asked = mutableMapOf<String, MediaSession.Token>()
 
@@ -179,11 +183,11 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
         start = scope.launch {
             requested.value = packageName
             try {
-                val started = starter.start(packageName) { patience ->
+                val started = starter.start(packageName, history.resumption(packageName)) { patience ->
                     withTimeoutOrNull(patience) { players.first { it?.apps?.any { app -> app.packageName == packageName && app.playing } == true } } != null
                 }
                 // An app that wants to be opened first, unless the user has gone elsewhere.
-                history.mark(packageName, if (started) Resumption.Yes else Resumption.No)
+                if (!started) history.mark(packageName, Resumption.No)
                 if (!started && inFront) starter.open(packageName)
             } finally {
                 if (requested.value == packageName) requested.value = null
@@ -227,8 +231,13 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
             if (art == null) ARTWORK_URIS.firstNotNullOfOrNull { data?.getString(it) }?.let { load(this, it.toUri()) }
         }
 
+        /** Last time it was seen starting, or zero if it was already playing. */
+        var startedAt = 0L
+
         override fun onPlaybackStateChanged(state: PlaybackStateCompat?) {
+            val before = playing
             playback = state
+            if (playing && !before) startedAt = SystemClock.elapsedRealtime()
             onChange()
         }
 
@@ -253,17 +262,19 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
         val order = mutableListOf<String>()
         history.load()
         val candidates = withContext(Dispatchers.IO) { starter.candidates() }
-        fun canRest(name: String) = name in candidates && history.tracks.any { it.packageName == name && it.resumption in RESUMABLE }
+        fun hasTrack(name: String) = tracked.values.any { it.controller.packageName == name && it.shown }
+        fun canRest(name: String) = name in candidates && (history.resumption(name) in RESUMABLE || name in probing || hasTrack(name))
+        lateinit var probe: (String) -> Unit
 
         fun publish() {
-            // Whoever is playing, then the one shown until now, then the most recent according to the system.
+            // Whoever started playing last, then the one shown until now, then the most recent according to the system.
             val controls = access.players.value
             val open = tracked.entries.filter { (_, session) ->
                 val name = session.controller.packageName
-                // A paused app without controls in the shade is closed: it stays only if it can start again.
-                session.shown && (session.playing || controls == null || name in controls || canRest(name))
+                // Without controls in the shade a paused app is closed, even if its session is still there.
+                session.shown && (session.playing || controls == null || name in controls)
             }
-            val chosen = open.firstOrNull { it.value.playing } ?: open.firstOrNull { it.key == current } ?: open.firstOrNull()
+            val chosen = open.filter { it.value.playing }.maxByOrNull { it.value.startedAt } ?: open.firstOrNull { it.key == current } ?: open.firstOrNull()
             current = chosen?.key
             val byApp = open.map { it.value }.groupBy { it.controller.packageName }
                 .mapValues { (_, sessions) -> sessions.firstOrNull { it === chosen?.value } ?: sessions.firstOrNull { it.playing } ?: sessions.first() }
@@ -271,8 +282,10 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
             described.values.filter { it.packageName in candidates }.forEach { media ->
                 history.record(media.packageName, media.title, media.artist, media.art, first = media.playing && media.packageName == chosen?.value?.controller?.packageName)
             }
-            // Only what was heard on this device and can start again, like in the shade.
-            val resting = history.tracks.map { it.packageName }.filter(::canRest) - byApp.keys
+            // Only what was heard on this device and can start again.
+            val closed = history.tracks.map { it.packageName } - byApp.keys
+            closed.filter { it in candidates && history.resumption(it) in UNCERTAIN && !hasTrack(it) && probed.add(it) }.forEach(probe)
+            val resting = closed.filter(::canRest)
             val shown = byApp.keys + resting.take((MAX_APPS - byApp.size).coerceAtLeast(0))
             order.retainAll(shown)
             order += shown - order.toSet()
@@ -281,10 +294,20 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
             trySend(Players(playing, apps, playing?.packageName ?: history.tracks.firstOrNull()?.packageName))
         }
 
-        fun ask(name: String) {
+        suspend fun ask(name: String) {
+            val answer = starter.ask(name)
+            // Once seen starting again, an app does not lose this quality because it is open now.
+            if (answer != Resumption.Unknown) history.mark(name, answer)
+        }
+
+        probe = { name ->
+            probing += name
             launch {
-                val answer = starter.ask(name)
-                if (answer == Resumption.Unknown) asked.remove(name) else history.mark(name, answer)
+                try {
+                    ask(name)
+                } finally {
+                    probing -= name
+                }
                 publish()
             }
         }
@@ -312,9 +335,9 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
             tracked.clear()
             for (controller in controllers) {
                 val name = controller.packageName
-                if (controller.sessionToken !in previous && name in candidates && asked[name] != controller.sessionToken) {
+                if (controller.sessionToken !in previous && name in candidates && name !in probing && asked[name] != controller.sessionToken) {
                     asked[name] = controller.sessionToken
-                    ask(name)
+                    if (history.resumption(name) !in PROVEN) launch { ask(name); publish() }
                 }
                 tracked[controller.sessionToken] = previous.remove(controller.sessionToken) ?: Tracked(controller, ::publish, ::load)
             }
@@ -322,10 +345,6 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
             publish()
         }
 
-        // The answers are kept, but an update of the app can change what it declares.
-        history.tracks.map { it.packageName to it.resumption }
-            .filter { (name, answer) -> name in candidates && (answer == Resumption.Unknown || answer == Resumption.No && starter.resumesByDeclaration(name)) }
-            .forEach { (name, _) -> ask(name) }
         launch { access.players.collect { publish() } }
 
         val listener = MediaSessionManager.OnActiveSessionsChangedListener { update(it.orEmpty()) }
@@ -430,7 +449,9 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
     private companion object {
         const val MAX_ART = 640
         const val MAX_APPS = 5
-        val RESUMABLE = setOf(Resumption.Yes, Resumption.Refused)
+        val PROVEN = setOf(Resumption.Yes, Resumption.Loads)
+        val RESUMABLE = PROVEN + Resumption.Refused
+        val UNCERTAIN = setOf(Resumption.Unknown, Resumption.No)
         const val ICON_SIZE = 96
         val PLAYING = setOf(
             PlaybackStateCompat.STATE_PLAYING,

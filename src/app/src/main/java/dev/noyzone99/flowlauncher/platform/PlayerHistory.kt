@@ -24,6 +24,9 @@ enum class Resumption {
     /** It answers only to the system: it is worth a try. */
     Refused,
     Yes,
+
+    /** It loads the last track when somebody connects, and then it is ready to play it. */
+    Loads,
     No,
 }
 
@@ -48,6 +51,9 @@ class PlayerHistory(context: Context, private val scope: CoroutineScope) {
 
     fun cover(packageName: String): Bitmap? = covers[packageName]
 
+    fun resumption(packageName: String): Resumption =
+        answers[packageName] ?: tracks.firstOrNull { it.packageName == packageName }?.resumption ?: Resumption.Unknown
+
     suspend fun load() {
         if (loaded) return
         val (stored, images) = withContext(disk) {
@@ -70,7 +76,7 @@ class PlayerHistory(context: Context, private val scope: CoroutineScope) {
     fun record(packageName: String, title: String, artist: String, cover: Bitmap?, first: Boolean) {
         if (!loaded) return
         val index = tracks.indexOfFirst { it.packageName == packageName }
-        val track = PlayedTrack(packageName, title, artist, answers[packageName] ?: tracks.getOrNull(index)?.resumption ?: Resumption.Unknown)
+        val track = PlayedTrack(packageName, title, artist, resumption(packageName))
         val sameCover = covers[packageName] === cover
         if (tracks.getOrNull(index) == track && (index == 0 || !first) && (sameCover || cover == null)) return
         // The cover often arrives after the title: until then the old one would be wrong.
