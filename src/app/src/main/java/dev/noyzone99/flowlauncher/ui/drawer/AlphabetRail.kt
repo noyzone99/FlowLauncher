@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.ui.common.LocalHaptics
+import dev.noyzone99.flowlauncher.ui.common.withShadow
+import dev.noyzone99.flowlauncher.ui.theme.LocalPanelShadow
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -57,6 +60,7 @@ fun AlphabetRail(sections: List<Char>, right: Boolean, onSection: (Char) -> Unit
     var finger by remember { mutableFloatStateOf(0f) }
     val description = stringResource(R.string.a11y_alphabet)
     val colors = MaterialTheme.colorScheme
+    val shadow = LocalPanelShadow.current
 
     BoxWithConstraints(modifier.fillMaxHeight().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
         val cell = (maxHeight / Letters.size).coerceAtMost(23.dp)
@@ -99,6 +103,7 @@ fun AlphabetRail(sections: List<Char>, right: Boolean, onSection: (Char) -> Unit
                     val active = letter == current
                     Text(
                         letter.toString(),
+                        style = LocalTextStyle.current.withShadow(shadow),
                         fontSize = fontSize,
                         lineHeight = fontSize,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,

@@ -46,7 +46,8 @@ val LocalThemedIcons = staticCompositionLocalOf { false }
 fun FlowTheme(preferences: LauncherPreferences, content: @Composable () -> Unit) {
     val dark = isDarkTheme(preferences.themeMode)
     val colors = rememberScheme(preferences, dark)
-    val darkText = rememberWallpaperSupportsDarkText()
+    val wallpaper = rememberWallpaper()
+    val darkText = wallpaper.supportsDarkText
     val wallpaperScheme = rememberScheme(preferences, dark = !darkText)
     val palette = remember(wallpaperScheme, darkText) {
         WallpaperPalette(
@@ -57,6 +58,7 @@ fun FlowTheme(preferences: LauncherPreferences, content: @Composable () -> Unit)
     }
     CompositionLocalProvider(
         LocalWallpaperPalette provides palette,
+        LocalWallpaperTones provides wallpaper.tones,
         LocalThemedIcons provides preferences.themedIcons,
     ) {
         MaterialExpressiveTheme(
@@ -77,7 +79,7 @@ fun isDarkTheme(mode: ThemeMode): Boolean = when (mode) {
 }
 
 @Composable
-private fun rememberScheme(preferences: LauncherPreferences, dark: Boolean): ColorScheme {
+internal fun rememberScheme(preferences: LauncherPreferences, dark: Boolean): ColorScheme {
     val context = LocalContext.current
     // The configuration changes together with the system palette.
     val configuration = LocalConfiguration.current
@@ -94,21 +96,23 @@ private fun Context.systemContrast(): Float =
         0f
     }
 
-@Composable
-private fun rememberWallpaperSupportsDarkText(): Boolean {
-    val manager = WallpaperManager.getInstance(LocalContext.current)
-    fun WallpaperColors?.supportsDarkText() =
-        this != null && colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
+private data class Wallpaper(val supportsDarkText: Boolean, val tones: List<WallpaperTone>)
 
-    var darkText by remember(manager) {
-        mutableStateOf(manager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM).supportsDarkText())
-    }
+private fun WallpaperColors?.read() = Wallpaper(
+    supportsDarkText = this != null && colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0,
+    tones = tones(),
+)
+
+@Composable
+private fun rememberWallpaper(): Wallpaper {
+    val manager = WallpaperManager.getInstance(LocalContext.current)
+    var wallpaper by remember(manager) { mutableStateOf(manager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM).read()) }
     DisposableEffect(manager) {
         val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
-            if (which and WallpaperManager.FLAG_SYSTEM != 0) darkText = colors.supportsDarkText()
+            if (which and WallpaperManager.FLAG_SYSTEM != 0) wallpaper = colors.read()
         }
         manager.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
         onDispose { manager.removeOnColorsChangedListener(listener) }
     }
-    return darkText
+    return wallpaper
 }

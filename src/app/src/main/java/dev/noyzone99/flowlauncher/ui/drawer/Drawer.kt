@@ -74,6 +74,8 @@ import dev.noyzone99.flowlauncher.domain.model.LauncherPreferences
 import dev.noyzone99.flowlauncher.ui.common.AppIcon
 import dev.noyzone99.flowlauncher.ui.common.LocalCatalog
 import dev.noyzone99.flowlauncher.ui.common.SearchField
+import dev.noyzone99.flowlauncher.ui.common.withShadow
+import dev.noyzone99.flowlauncher.ui.theme.LocalPanelShadow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -227,7 +229,7 @@ private class PullToClose(private val state: DrawerState) : NestedScrollConnecti
 private fun SectionHeader(section: Char) = Text(
     section.toString(),
     Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
-    style = MaterialTheme.typography.titleSmall,
+    style = MaterialTheme.typography.titleSmall.withShadow(LocalPanelShadow.current),
     color = MaterialTheme.colorScheme.primary,
 )
 
@@ -256,7 +258,7 @@ private fun AppRow(
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             AppIcon(app, 46.dp, Modifier.onGloballyPositioned { icon = it })
-            Text(app.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(app.label, style = MaterialTheme.typography.bodyLarge.withShadow(LocalPanelShadow.current), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         AppMenu(menu, { menu = false }, { onInfo(app.key) }, onAddToHome?.let { add -> { add(app.key) } })
     }
@@ -286,7 +288,7 @@ private fun EmptySearch(query: String, modifier: Modifier) {
         Icon(Icons.Rounded.SearchOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             stringResource(R.string.search_empty, query),
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyLarge.withShadow(LocalPanelShadow.current),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

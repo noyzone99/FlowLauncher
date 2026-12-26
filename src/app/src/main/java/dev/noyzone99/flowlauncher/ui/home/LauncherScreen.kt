@@ -130,6 +130,8 @@ import dev.noyzone99.flowlauncher.ui.flow.FlowGraph
 import dev.noyzone99.flowlauncher.ui.flow.rememberFlowController
 import dev.noyzone99.flowlauncher.ui.settings.SettingsActivity
 import dev.noyzone99.flowlauncher.ui.theme.LocalWallpaperPalette
+import dev.noyzone99.flowlauncher.ui.theme.PanelTheme
+import dev.noyzone99.flowlauncher.ui.theme.rememberPanelColors
 import dev.noyzone99.flowlauncher.ui.widgets.WidgetArea
 import dev.noyzone99.flowlauncher.ui.widgets.WidgetCells
 import dev.noyzone99.flowlauncher.ui.widgets.WidgetPicker
@@ -173,7 +175,6 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val palette = LocalWallpaperPalette.current
-    val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val preferences = config.preferences
 
@@ -323,9 +324,9 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
     if (status == 0.dp && patience) return
 
     val covered by remember { derivedStateOf { flow.state.fold > 0.5f || drawer.progress > 0.9f } }
-    SystemBarsAppearance(covered)
-    val opacity = preferences.backdropOpacity
-    WallpaperBlur(opacity < 1f) { maxOf(flow.state.fold, drawer.progress) }
+    val panel = rememberPanelColors(preferences)
+    SystemBarsAppearance(covered, panel.scheme.onSurface)
+    WallpaperBlur(panel.opacity < 1f) { maxOf(flow.state.fold, drawer.progress) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth.value
@@ -437,28 +438,30 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                 )
             }
 
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    // An open Flow keeps every touch away from the Home, even outside its own area.
-                    .then(if (flow.visible) Modifier.pointerInput(Unit) { } else Modifier)
-                    .graphicsLayer { alpha = flow.state.fold.coerceIn(0f, 1f) * opacity }
-                    .background(colors.surfaceContainer),
-            )
-            FlowGraph(
-                flow,
-                Modifier.graphicsLayer { alpha = 1f - (drawer.progress * 2f).coerceIn(0f, 1f) },
-                seedVisible = mode == HomeMode.Normal,
-            )
-            if (mode == HomeMode.Normal && !flow.visible) SeedButton(geometry, flow::open)
-            FlowContent(flow, status, stringResource(R.string.flow_title)) {
-                SystemIntents.start(context, SettingsActivity.editor(context, LauncherTree.Flow))
+            PanelTheme(panel) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        // An open Flow keeps every touch away from the Home, even outside its own area.
+                        .then(if (flow.visible) Modifier.pointerInput(Unit) { } else Modifier)
+                        .graphicsLayer { alpha = flow.state.fold.coerceIn(0f, 1f) * panel.opacity }
+                        .background(panel.scheme.surfaceContainer),
+                )
+                FlowGraph(
+                    flow,
+                    Modifier.graphicsLayer { alpha = 1f - (drawer.progress * 2f).coerceIn(0f, 1f) },
+                    seedVisible = mode == HomeMode.Normal,
+                )
+                if (mode == HomeMode.Normal && !flow.visible) SeedButton(geometry, flow::open)
+                FlowContent(flow, status, stringResource(R.string.flow_title)) {
+                    SystemIntents.start(context, SettingsActivity.editor(context, LauncherTree.Flow))
+                }
+                FlowDock(
+                    flow, recents,
+                    onLaunch = { launch(it, null) },
+                    onSettings = { openSettings() },
+                )
             }
-            FlowDock(
-                flow, recents,
-                onLaunch = { launch(it, null) },
-                onSettings = { openSettings() },
-            )
 
             HomeMenu(
                 position = menuAt,
@@ -670,16 +673,18 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             )
         }
 
-        Drawer(
-            state = drawer,
-            preferences = preferences,
-            alpha = opacity,
-            onLaunch = ::launch,
-            onInfo = { services.launcher.showDetails(it) },
-            onAddToHome = { app: AppKey ->
-                if (edit(emptyList(), NodeEdit.Add(listOf(AppShortcut(app))))) message(R.string.added_to_home)
-            }.takeIf { favorites.size < MAX_FAVORITES },
-        )
+        PanelTheme(panel) {
+            Drawer(
+                state = drawer,
+                preferences = preferences,
+                alpha = panel.opacity,
+                onLaunch = ::launch,
+                onInfo = { services.launcher.showDetails(it) },
+                onAddToHome = { app: AppKey ->
+                    if (edit(emptyList(), NodeEdit.Add(listOf(AppShortcut(app))))) message(R.string.added_to_home)
+                }.takeIf { favorites.size < MAX_FAVORITES },
+            )
+        }
 
         SnackbarHost(
             snackbar,
