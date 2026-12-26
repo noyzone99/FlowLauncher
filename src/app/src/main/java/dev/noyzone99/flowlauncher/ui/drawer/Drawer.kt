@@ -82,6 +82,7 @@ import kotlinx.coroutines.launch
 fun Drawer(
     state: DrawerState,
     preferences: LauncherPreferences,
+    alpha: Float,
     onLaunch: (AppKey, Rect?) -> Unit,
     onInfo: (AppKey) -> Unit,
     onAddToHome: ((AppKey) -> Unit)?,
@@ -135,7 +136,7 @@ fun Drawer(
                 shape = RoundedCornerShape(topStart = corner, topEnd = corner)
                 clip = true
             },
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = alpha),
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         val bottom = WindowInsets.navigationBars.union(WindowInsets.ime)
