@@ -66,3 +66,56 @@ FlowLauncher doesn't even ask for the internet permission. No account, no analyt
 
 The one sensitive permission is **notification access**, and it's optional. Android requires it to let an app see what is playing and which timers are running, which is what the player and clock widgets need. If you don't grant it, everything else works the same.
 
+## Install
+
+There are no packaged releases yet, so for now you build it from source. It takes a few minutes.
+
+### What you need
+
+- A phone or emulator running **Android 12 or newer**
+- **JDK 17** or newer
+- The **Android SDK**, with `Android SDK Platform 37.1`, a recent `Build-Tools` and `Platform-Tools`
+
+The project is set up *not* to download SDK components on its own, so install them first from Android Studio (SDK Manager) or with `sdkmanager`.
+
+### Build
+
+The Gradle project lives in the `src` folder.
+
+```bash
+git clone https://github.com/<user>/FlowLauncher.git
+cd FlowLauncher/src
+./gradlew assembleDebug
+```
+
+On Windows use `.\gradlew.bat` in place of `./gradlew`.
+
+If Gradle can't find your SDK, set the `ANDROID_HOME` environment variable or create `src/local.properties` with:
+
+```properties
+sdk.dir=/path/to/your/Android/Sdk
+```
+
+The APK ends up in `src/app/build/outputs/apk/debug/app-debug.apk`.
+
+### Put it on your phone
+
+Enable *Developer options* and *USB debugging* on the phone, plug it in and run:
+
+```bash
+./gradlew installDebug
+```
+
+Or copy the APK to the phone and open it, allowing the installation when Android asks.
+
+On first start FlowLauncher walks you through a short guide, asks which hand you use, learns your gestures and offers to become your default home app. You can switch back to your old launcher whenever you like from Android's settings.
+
+### Release build and tests
+
+```bash
+./gradlew assembleRelease     # smaller and faster, but unsigned: sign it with your own key
+./gradlew testDebugUnitTest   # unit tests
+```
+
+> On some Motorola phones the background app management hides apps you haven't opened in a while from other apps, launchers included. If something is missing, set FlowLauncher to "always allow" there.
+
