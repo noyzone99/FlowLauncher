@@ -68,7 +68,8 @@ You can chain all of that in a single touch, or do it one gesture at a time. You
 **Looks**
 - Material 3, your wallpaper, light and dark themes
 - Colors taken from the wallpaper or picked from a set of accents
-- Themed icons and adjustable background opacity, if you like
+- Themed icons, if you like
+- Adjustable background opacity, with texts and colors that adapt to your wallpaper to stay readable
 
 ## Privacy
 
@@ -141,7 +142,7 @@ The bundled fonts keep their own licenses (SIL Open Font License or Apache 2.0).
 
 ## Project status
 
-FlowLauncher is young. Versions are still `0.0.x`, which means it's being tested and you should expect rough edges. I develop it and try it on a Motorola Edge 50 Neo, so reports from other screen sizes and manufacturers are especially useful.
+Version `0.1.0` is the first stable one, after a round of `0.0.x` test builds. FlowLauncher is still young though, so you may run into some rough edges. I develop it and try it on a Motorola Edge 50 Neo, so reports from other screen sizes and manufacturers are especially useful.
 
 ## Languages
 
