@@ -125,6 +125,8 @@ FlowLauncher is an open project and will always be one. There will never be a pa
 
 The [AGPL-3.0](LICENSE) license backs that up: you can use it, study it, change it and share it, and whoever distributes a modified version has to share its source under the same terms.
 
+The bundled fonts keep their own licenses (SIL Open Font License or Apache 2.0).
+
 ## Project status
 
 FlowLauncher is young. Versions are still `0.0.x`, which means it's being tested and you should expect rough edges. I develop it and try it on a Motorola Edge 50 Neo, so reports from other screen sizes and manufacturers are especially useful.
