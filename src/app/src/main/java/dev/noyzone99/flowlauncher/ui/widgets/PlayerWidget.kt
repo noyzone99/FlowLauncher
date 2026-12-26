@@ -10,6 +10,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -90,6 +92,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -164,7 +168,10 @@ private fun emptyPlayer(): NowPlaying {
     return remember(title, text) { NowPlaying.idle(PlayerSource.None, "", "", title, text, null, PlayerRemote.None) }
 }
 
-/** Cards that scroll sideways, like the ones of the system. Whoever starts playing comes into view. */
+/**
+ * Cards that scroll sideways, like the ones of the system. Whoever starts playing comes into view, and
+ * comes back a few seconds after the last touch.
+ */
 @Composable
 private fun PlayerPager(players: Players, style: PlayerStyle, interactive: Boolean, modifier: Modifier) {
     val apps = players.apps
@@ -174,7 +181,26 @@ private fun PlayerPager(players: Players, style: PlayerStyle, interactive: Boole
         val page = apps.indexOfFirst { it.packageName == playing }
         if (page >= 0) pager.animateScrollToPage(page)
     }
-    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    val starting by LocalServices.current.nowPlaying.starting.collectAsStateWithLifecycle()
+    var touching by remember { mutableStateOf(false) }
+    val target = apps.indexOfFirst { it.packageName == playing }
+    LaunchedEffect(target, pager.settledPage, touching, starting) {
+        if (target < 0 || target == pager.settledPage || touching || starting != null) return@LaunchedEffect
+        delay(RETURN_MILLIS)
+        pager.animateScrollToPage(target)
+    }
+    val touches = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            touching = true
+            try {
+                do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
+            } finally {
+                touching = false
+            }
+        }
+    }
+    Column(modifier.fillMaxSize().then(touches), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         HorizontalPager(
             state = pager,
             modifier = Modifier.weight(1f).clip(RoundedCornerShape(28.dp)),
@@ -598,6 +624,7 @@ private fun PlayerButton(
 }
 
 private const val SETTLING_MILLIS = 900L
+private const val RETURN_MILLIS = 6_000L
 
 /** Nothing to control yet: it says why, with the only useful action. */
 @Composable
