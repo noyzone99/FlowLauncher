@@ -59,6 +59,7 @@ You can chain all of that in a single touch, or do it one gesture at a time. You
 - Up to 8 favorites on two arcs, where your thumb can get to them
 - Folders, which open as a regular panel or as a wedge in your corner
 - Resizable widgets, both the system ones and two built in: a clock you can restyle and a player for whatever you're listening to
+- Swipe down for the notifications, if you like
 
 **All your apps**
 - Swipe up for the full list, with the search box at the bottom
