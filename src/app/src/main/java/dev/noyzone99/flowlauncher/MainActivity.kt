@@ -5,13 +5,19 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import dev.noyzone99.flowlauncher.ui.common.LauncherEnvironment
 import dev.noyzone99.flowlauncher.ui.common.SystemBars
 import dev.noyzone99.flowlauncher.ui.home.HomeMode
 import dev.noyzone99.flowlauncher.ui.home.HomeRequest
 import dev.noyzone99.flowlauncher.ui.home.LauncherScreen
 import dev.noyzone99.flowlauncher.ui.setup.SetupWizard
+import dev.noyzone99.flowlauncher.ui.setup.WelcomeScreen
 import dev.noyzone99.flowlauncher.ui.theme.isDarkTheme
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -35,7 +41,14 @@ class MainActivity : ComponentActivity() {
                         LauncherScreen(config, pendingRequests)
                     } else {
                         SystemBars(darkIcons = !isDarkTheme(config.preferences.themeMode))
-                        SetupWizard(config, firstRun = true, onClose = {})
+                        var welcomed by rememberSaveable { mutableStateOf(false) }
+                        AnimatedContent(welcomed, label = "first run") { ready ->
+                            if (ready) {
+                                SetupWizard(config, firstRun = true, onClose = {})
+                            } else {
+                                WelcomeScreen(config.preferences.hand, firstRun = true, onDone = { welcomed = true })
+                            }
+                        }
                     }
                 }
             }
