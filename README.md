@@ -81,9 +81,27 @@ The one sensitive permission is **notification access**, and it's optional. Andr
 
 Signed APKs are published on the [Releases](../../releases) page: download the latest `FlowLauncher-x.y.z.apk`, open it on your phone and allow the installation when Android asks. You need Android 12 or newer.
 
-If you'd rather build it yourself, it takes a few minutes.
+### If Play Protect blocks it
+
+You may get *App blocked to protect your device*, with no button to go ahead. FlowLauncher asks for [notification access](#privacy), and in some countries Google Play Protect blocks any app that does when it comes from a browser, a chat or a file manager. It doesn't matter that the permission is optional, and I can't get around it without dropping the player and timer features.
+
+There are two ways through.
+
+**From a computer, with adb.** This is the one I'd pick. Enable *Developer options* and *USB debugging* on the phone, plug it in and, with Google's [Platform-Tools](https://developer.android.com/tools/releases/platform-tools), run:
+
+```bash
+adb install -r FlowLauncher-x.y.z.apk
+```
+
+The same command installs the updates, keeping your setup.
+
+**With the phone alone.** Open the Play Store, tap your picture, then *Play Protect* and the gear, and turn off *Scan apps with Play Protect*. Install the APK, then **turn it back on right away**: while it's off, nothing else gets checked either. It may not be enough on every phone, and in that case adb is the way.
+
+If the notification access switch is greyed out afterwards, try it once, then open FlowLauncher's app info page in Android settings, tap the three dots and choose *Allow restricted settings*.
 
 ### What you need
+
+If you'd rather build it yourself, it takes a few minutes. You need:
 
 - A phone or emulator running **Android 12 or newer**
 - **JDK 17** or newer
