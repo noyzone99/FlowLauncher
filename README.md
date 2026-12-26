@@ -77,7 +77,9 @@ The one sensitive permission is **notification access**, and it's optional. Andr
 
 ## Install
 
-There are no packaged releases yet, so for now you build it from source. It takes a few minutes.
+Signed APKs are published on the [Releases](../../releases) page: download the latest `FlowLauncher-x.y.z.apk`, open it on your phone and allow the installation when Android asks. You need Android 12 or newer.
+
+If you'd rather build it yourself, it takes a few minutes.
 
 ### What you need
 
