@@ -32,6 +32,7 @@ fun NodeGrid(
     minCell: Dp = 92.dp,
     moveOut: MoveOutTarget? = null,
     scroll: ScrollState? = null,
+    selectedKey: String? = null,
 ) {
     val labelHeight = rememberLabelHeight()
     val density = LocalDensity.current
@@ -65,6 +66,7 @@ fun NodeGrid(
                 modifier = Modifier.fillMaxWidth().height(rowHeight * rows),
                 moveOut = moveOut,
                 scroll = scroll,
+                selectedKey = selectedKey,
             )
         }
     }

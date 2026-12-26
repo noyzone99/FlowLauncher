@@ -242,16 +242,11 @@ class NodeActions(
     val onRemove: ((LauncherNode) -> Unit)? = null,
 )
 
-/** Icons coming out of a point in px: at 0 they are all in [origin], at 1 each one is in its place. */
-@Stable
-class NodeUnfold(val origin: Offset, val progress: () -> Float)
-
 /**
  * Icons placed on fixed [slots], given in px as the areas of the icons. The same component draws
  * the favorites on their arcs and the grids of folders and editors: tap, long press and drag are
  * identical everywhere. Touches outside the icons are left to whatever is behind. When the icons are
- * inside a scrolling container, [scroll] lets a drag towards its edges reach the hidden ones; who
- * moves the [slots] on its own says so with [moving] and follows the dragged icon with [onDrag].
+ * inside a scrolling container, [scroll] lets a drag towards its edges reach the hidden ones.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -271,9 +266,6 @@ fun EditableNodes(
     enabled: Boolean = true,
     moveOut: MoveOutTarget? = null,
     scroll: ScrollState? = null,
-    unfold: NodeUnfold? = null,
-    moving: Boolean = false,
-    onDrag: (Offset?) -> Unit = {},
 ) {
     if (slots.size != nodes.size) return
     val drag = rememberNodeDragState()
@@ -285,7 +277,6 @@ fun EditableNodes(
     val currentActions by rememberUpdatedState(actions)
     val currentLimit by rememberUpdatedState(nestedLimit)
     val currentMoveOut by rememberUpdatedState(moveOut)
-    val currentOnDrag by rememberUpdatedState(onDrag)
     var pressed by remember { mutableIntStateOf(NodeDragState.NONE) }
     var container by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
@@ -303,11 +294,6 @@ fun EditableNodes(
         )
     }
 
-    LaunchedEffect(moving) {
-        if (!drag.isDragging) return@LaunchedEffect
-        drag.scrolling = moving
-        dragTo(drag.pointer)
-    }
     if (scroll != null) {
         val edge = with(LocalDensity.current) { SCROLL_EDGE.toPx() }
         val speed = with(LocalDensity.current) { SCROLL_SPEED.toPx() }
@@ -337,7 +323,6 @@ fun EditableNodes(
         modifier
             .onGloballyPositioned { container = it }
             .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
                 val touchPadding = 7.dp.toPx()
                 val labelArea = (labelHeight + 10.dp).toPx()
                 fun itemAt(point: Offset) = currentNodes.indices.firstOrNull { index ->
@@ -349,6 +334,11 @@ fun EditableNodes(
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val index = itemAt(down.position) ?: return@awaitEachGesture
+                    if (!enabled) {
+                        // Without a reaction, but not a tap on the background either.
+                        down.consume()
+                        return@awaitEachGesture
+                    }
                     val node = currentNodes[index]
                     pressed = index
                     try {
@@ -383,12 +373,10 @@ fun EditableNodes(
                             }
                             change.consume()
                             dragTo(change.position)
-                            currentOnDrag(change.position)
                         }
                     } finally {
                         if (!finished) drag.restore()
                         currentMoveOut?.run { active = false; hovered = false }
-                        currentOnDrag(null)
                     }
                 }
             },
@@ -403,8 +391,6 @@ fun EditableNodes(
                     actions = actions,
                     keys = nodes.map { it.key },
                     windowBounds = ::windowBounds,
-                    unfold = unfold,
-                    moving = moving,
                 )
             }
         }
@@ -443,8 +429,6 @@ private fun EditableNode(
     actions: NodeActions,
     keys: List<String>,
     windowBounds: (Rect) -> Rect,
-    unfold: NodeUnfold?,
-    moving: Boolean,
 ) {
     val slot = drag.slotOf(index) ?: return
     val dragging = drag.dragged == index
@@ -452,14 +436,9 @@ private fun EditableNode(
     val colors = MaterialTheme.colorScheme
     val center = remember { Animatable(slot.center, Offset.VectorConverter) }
     val placement = motion.defaultSpatialSpec<Offset>()
-    LaunchedEffect(dragging, moving, slot.center) {
-        when {
-            dragging -> snapshotFlow { drag.position }.collect { center.snapTo(it) }
-            moving -> center.snapTo(slot.center)
-            else -> center.animateTo(slot.center, placement)
-        }
+    LaunchedEffect(dragging, slot.center) {
+        if (dragging) snapshotFlow { drag.position }.collect { center.snapTo(it) } else center.animateTo(slot.center, placement)
     }
-    fun current() = if (drag.dragged == index) drag.position else if (moving) slot.center else center.value
     val lift by animateFloatAsState(if (dragging) 1f else 0f, motion.fastSpatialSpec(), label = "lift")
     val press by animateFloatAsState(if (pressed) 1f else 0f, motion.fastSpatialSpec(), label = "press")
     val receiving by remember(index) { derivedStateOf { drag.merge == index } }
@@ -476,24 +455,12 @@ private fun EditableNode(
         Modifier
             .zIndex(if (dragging) 2f else if (lift > 0.01f) 1f else 0f)
             .absoluteOffset {
-                val current = current()
+                val current = if (drag.dragged == index) drag.position else center.value
                 IntOffset(
                     (current.x - itemWidth.toPx() / 2f).toInt(),
                     (current.y - iconSize.toPx() / 2f).toInt(),
                 )
-            }
-            .then(
-                if (unfold == null) Modifier else Modifier.graphicsLayer {
-                    val part = unfold.progress()
-                    val way = (unfold.origin - current()) * (1f - part)
-                    translationX = way.x
-                    translationY = way.y
-                    scaleX = 0.4f + 0.6f * part
-                    scaleY = scaleX
-                    transformOrigin = TransformOrigin(0.5f, iconSize.toPx() / 2f / size.height)
-                    alpha = (part * 1.4f).coerceIn(0f, 1f)
-                },
-            ),
+            },
     ) {
         Box(
             Modifier

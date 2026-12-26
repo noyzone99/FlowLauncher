@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
@@ -99,6 +100,8 @@ fun WidgetArea(
     player: PlayerStyle,
     host: WidgetHost,
     editing: Boolean,
+    /** False while something else is being edited: the widgets are only a picture. */
+    enabled: Boolean,
     selectedId: String?,
     onSelect: (String) -> Unit,
     onEditRequest: (String) -> Unit,
@@ -118,6 +121,7 @@ fun WidgetArea(
                 stored = widgets.first { it.id == widget.id },
                 cells = cells,
                 editing = editing,
+                enabled = enabled,
                 selected = editing && widget.id == selectedId,
                 onSelect = { onSelect(widget.id) },
                 onEditRequest = { onEditRequest(widget.id) },
@@ -126,8 +130,8 @@ fun WidgetArea(
                 onCancel = { preview = null },
             ) {
                 when (widget.builtIn) {
-                    BuiltInWidget.Clock -> ClockWidget(clock, !editing)
-                    BuiltInWidget.Player -> PlayerWidget(player, !editing)
+                    BuiltInWidget.Clock -> ClockWidget(clock, enabled && !editing)
+                    BuiltInWidget.Player -> PlayerWidget(player, enabled && !editing)
                     null -> HostedWidget(widget.appWidgetId ?: AppWidgetManager.INVALID_APPWIDGET_ID, host)
                 }
             }
@@ -158,6 +162,7 @@ private fun WidgetFrame(
     stored: WidgetPlacement,
     cells: WidgetCells,
     editing: Boolean,
+    enabled: Boolean,
     selected: Boolean,
     onSelect: () -> Unit,
     onEditRequest: () -> Unit,
@@ -206,7 +211,7 @@ private fun WidgetFrame(
             }
             .semantics {
                 contentDescription = name
-                if (!editing) onLongClick(editLabel) { onEditRequest(); true }
+                if (enabled && !editing) onLongClick(editLabel) { onEditRequest(); true }
             }
     ) {
         Box(
@@ -214,7 +219,8 @@ private fun WidgetFrame(
                 .fillMaxSize()
                 .onGloballyPositioned { coordinates = it }
                 // The Initial pass comes before the hosted view, which receives a cancellation if the drag wins.
-                .pointerInput(cells) {
+                .pointerInput(cells, enabled) {
+                    if (!enabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         val start = onScreen(down.position)
@@ -267,7 +273,13 @@ private fun WidgetFrame(
                         }
                     }
                 },
-        ) { content() }
+        ) {
+            val inert = editing || !enabled
+            Box(if (inert) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) { content() }
+            // Lying over the content, it is what the finger finds: no button, slider or hosted view gets the
+            // touch, and it does not count as a tap on the background, which would end the editing.
+            if (inert) Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } })
+        }
         // Above the content and not inside it, or the drag of the widget would take the touches of the handles.
         if (selected) ResizeFrame(widget, origin, cells, onPreview, onDrop, onCancel)
     }
