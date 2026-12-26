@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AppRegistration
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -86,6 +88,7 @@ import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.ResetScope
 import dev.noyzone99.flowlauncher.data.LauncherTree
 import dev.noyzone99.flowlauncher.domain.model.Accent
+import dev.noyzone99.flowlauncher.domain.model.Backdrop
 import dev.noyzone99.flowlauncher.domain.model.FolderView
 import dev.noyzone99.flowlauncher.domain.model.Hand
 import dev.noyzone99.flowlauncher.domain.model.LauncherConfig
@@ -109,6 +112,7 @@ fun SettingsScreen(
     onWidgets: () -> Unit,
     onPractice: () -> Unit,
     onWizard: () -> Unit,
+    onGuide: () -> Unit,
 ) {
     val services = LocalServices.current
     val context = LocalContext.current
@@ -198,6 +202,11 @@ fun SettingsScreen(
                         change { it.copy(themeMode = value) }
                     }
                 }
+                row {
+                    ChoiceRow(Icons.Rounded.BlurOn, R.string.settings_backdrop, Backdrop.entries, preferences.backdrop, { it.label }) { value ->
+                        change { it.copy(backdrop = value) }
+                    }
+                }
                 row { AccentRow(preferences.accent) { value -> change { it.copy(accent = value) } } }
                 switch(Icons.Rounded.Style, resources.getString(R.string.settings_themed_icons), resources.getString(R.string.settings_themed_icons_text), preferences.themedIcons) { value ->
                     change { it.copy(themedIcons = value) }
@@ -210,6 +219,7 @@ fun SettingsScreen(
                 }
             }
             SettingsGroup(stringResource(R.string.section_system)) {
+                link(Icons.AutoMirrored.Rounded.HelpOutline, resources.getString(R.string.settings_guide), resources.getString(R.string.settings_guide_text), onGuide)
                 link(Icons.Rounded.PhoneAndroid, resources.getString(R.string.settings_android)) { SystemIntents.start(context, SystemIntents.settings) }
                 if (isDefault) {
                     link(Icons.Rounded.Home, resources.getString(R.string.settings_default_home), resources.getString(R.string.settings_default_home_text)) {
@@ -300,10 +310,16 @@ private val ThemeMode.label: Int
         ThemeMode.Dark -> R.string.theme_dark
     }
 
+private val Backdrop.label: Int
+    get() = when (this) {
+        Backdrop.Solid -> R.string.backdrop_solid
+        Backdrop.Translucent -> R.string.backdrop_translucent
+    }
+
 private val FolderView.label: Int
     get() = when (this) {
         FolderView.Panel -> R.string.folder_view_panel
-        FolderView.Fan -> R.string.folder_view_fan
+        FolderView.Triangle -> R.string.folder_view_triangle
     }
 
 private val Accent.label: Int

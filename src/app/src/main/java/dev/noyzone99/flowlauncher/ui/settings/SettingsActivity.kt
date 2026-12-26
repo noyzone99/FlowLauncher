@@ -23,6 +23,7 @@ import dev.noyzone99.flowlauncher.ui.common.LauncherEnvironment
 import dev.noyzone99.flowlauncher.ui.common.SystemBars
 import dev.noyzone99.flowlauncher.ui.home.HomeMode
 import dev.noyzone99.flowlauncher.ui.setup.SetupWizard
+import dev.noyzone99.flowlauncher.ui.setup.WelcomeScreen
 import dev.noyzone99.flowlauncher.ui.theme.isDarkTheme
 import kotlinx.serialization.Serializable
 
@@ -37,6 +38,9 @@ private data object PracticeRoute : NavKey
 
 @Serializable
 private data object WizardRoute : NavKey
+
+@Serializable
+private data object GuideRoute : NavKey
 
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,10 +81,12 @@ private fun SettingsNavigation(config: LauncherConfig, onExit: () -> Unit, onEdi
                     onWidgets = onEditWidgets,
                     onPractice = { stack.add(PracticeRoute) },
                     onWizard = { stack.add(WizardRoute) },
+                    onGuide = { stack.add(GuideRoute) },
                 )
             }
             entry<EditorRoute> { route -> TreeEditorScreen(route.tree, config, ::back) }
             entry<PracticeRoute> { PracticeScreen(config, ::back) }
+            entry<GuideRoute> { WelcomeScreen(config.preferences.hand, firstRun = false, onDone = ::back) }
             entry<WizardRoute> { SetupWizard(config, firstRun = false, onClose = ::back) }
         },
     )
