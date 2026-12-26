@@ -25,7 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AppRegistration
-import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Looks
+import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Contrast
@@ -88,7 +89,7 @@ import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.ResetScope
 import dev.noyzone99.flowlauncher.data.LauncherTree
 import dev.noyzone99.flowlauncher.domain.model.Accent
-import dev.noyzone99.flowlauncher.domain.model.Backdrop
+import dev.noyzone99.flowlauncher.domain.model.BACKDROP_OPACITIES
 import dev.noyzone99.flowlauncher.domain.model.FolderView
 import dev.noyzone99.flowlauncher.domain.model.Hand
 import dev.noyzone99.flowlauncher.domain.model.LauncherConfig
@@ -102,6 +103,7 @@ import dev.noyzone99.flowlauncher.ui.common.LocalServices
 import dev.noyzone99.flowlauncher.ui.flow.FlowPractice
 import dev.noyzone99.flowlauncher.ui.setup.HandChoice
 import dev.noyzone99.flowlauncher.ui.theme.seed
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -112,6 +114,7 @@ fun SettingsScreen(
     onWidgets: () -> Unit,
     onPractice: () -> Unit,
     onWizard: () -> Unit,
+    onArcs: () -> Unit,
     onGuide: () -> Unit,
 ) {
     val services = LocalServices.current
@@ -163,6 +166,12 @@ fun SettingsScreen(
                     resources.getString(R.string.home_capacity, config.home.favorites.size, MAX_FAVORITES),
                 ) { onEditor(LauncherTree.Home) }
                 link(Icons.Rounded.Widgets, resources.getString(R.string.widgets), resources.getString(R.string.settings_widgets_text), onWidgets)
+                link(
+                    Icons.Rounded.Looks,
+                    resources.getString(R.string.settings_arcs),
+                    resources.getString(if (config.arcs == null) R.string.arcs_default else R.string.arcs_personal),
+                    onArcs,
+                )
                 row {
                     ChoiceRow(Icons.Rounded.FolderOpen, R.string.settings_folder_view, FolderView.entries, preferences.folderView, { it.label }) { value ->
                         change { it.copy(folderView = value) }
@@ -203,8 +212,9 @@ fun SettingsScreen(
                     }
                 }
                 row {
-                    ChoiceRow(Icons.Rounded.BlurOn, R.string.settings_backdrop, Backdrop.entries, preferences.backdrop, { it.label }) { value ->
-                        change { it.copy(backdrop = value) }
+                    val percent = (preferences.backdropOpacity * 100).roundToInt()
+                    SliderRow(Icons.Rounded.Opacity, R.string.settings_opacity, preferences.backdropOpacity, BACKDROP_OPACITIES, resources.getString(R.string.percent, percent)) { value ->
+                        change { it.copy(backdropOpacity = (value * 100).roundToInt() / 100f) }
                     }
                 }
                 row { AccentRow(preferences.accent) { value -> change { it.copy(accent = value) } } }
@@ -310,16 +320,10 @@ private val ThemeMode.label: Int
         ThemeMode.Dark -> R.string.theme_dark
     }
 
-private val Backdrop.label: Int
-    get() = when (this) {
-        Backdrop.Solid -> R.string.backdrop_solid
-        Backdrop.Translucent -> R.string.backdrop_translucent
-    }
-
 private val FolderView.label: Int
     get() = when (this) {
         FolderView.Panel -> R.string.folder_view_panel
-        FolderView.Triangle -> R.string.folder_view_triangle
+        FolderView.Wedge -> R.string.folder_view_wedge
     }
 
 private val Accent.label: Int

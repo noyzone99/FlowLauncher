@@ -40,6 +40,9 @@ private data object PracticeRoute : NavKey
 private data object WizardRoute : NavKey
 
 @Serializable
+private data object ArcsRoute : NavKey
+
+@Serializable
 private data object GuideRoute : NavKey
 
 class SettingsActivity : ComponentActivity() {
@@ -81,6 +84,7 @@ private fun SettingsNavigation(config: LauncherConfig, onExit: () -> Unit, onEdi
                     onWidgets = onEditWidgets,
                     onPractice = { stack.add(PracticeRoute) },
                     onWizard = { stack.add(WizardRoute) },
+                    onArcs = { stack.add(ArcsRoute) },
                     onGuide = { stack.add(GuideRoute) },
                 )
             }
@@ -88,6 +92,7 @@ private fun SettingsNavigation(config: LauncherConfig, onExit: () -> Unit, onEdi
             entry<PracticeRoute> { PracticeScreen(config, ::back) }
             entry<GuideRoute> { WelcomeScreen(config.preferences.hand, firstRun = false, onDone = ::back) }
             entry<WizardRoute> { SetupWizard(config, firstRun = false, onClose = ::back) }
+            entry<ArcsRoute> { SetupWizard(config, firstRun = false, arcsOnly = true, onClose = ::back) }
         },
     )
 }

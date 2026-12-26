@@ -78,7 +78,7 @@ class LauncherServices(private val context: Context) {
                     ResetScope.Home -> current.copy(home = HomeConfiguration(suggested.favorites()))
                     ResetScope.Flow -> current.copy(flow = suggested.flow())
                     ResetScope.Widgets -> current.copy(widgets = WidgetGrid.default, clock = ClockStyle(), player = PlayerStyle())
-                    ResetScope.Gestures -> current.copy(gestureProfile = null)
+                    ResetScope.Gestures -> current.copy(gestureProfile = null, arcs = null)
                     ResetScope.Preferences -> current.copy(
                         preferences = LauncherPreferences(hand = current.preferences.hand, setupCompleted = true),
                     )
@@ -86,6 +86,7 @@ class LauncherServices(private val context: Context) {
                 }
             }
         }
+        if (ResetScope.Recents in scopes) nowPlaying.forget()
         if (ResetScope.Widgets in scopes) widgets.deleteOrphans(WidgetGrid.default)
     }
 }
