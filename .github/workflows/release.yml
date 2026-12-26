@@ -1,0 +1,72 @@
+name: Release
+
+# Push a tag named after versionName (0.0.12 or v0.0.12) to publish it.
+# Repository secrets it needs:
+#   KEYSTORE_BASE64    the release keystore, base64 encoded, with a key named "flowlauncher"
+#   KEYSTORE_PASSWORD  its password
+
+on:
+  push:
+    tags: ["**"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Check that the tag matches the version of the app
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Restore the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Set the KEYSTORE_BASE64 and KEYSTORE_PASSWORD repository secrets"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+
+      - name: Test and build
+        env:
+          FLOW_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          FLOW_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: ./gradlew testDebugUnitTest assembleRelease -Pandroid.builder.sdkDownload=true
+
+      - name: Collect the files
+        run: |
+          mkdir dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/FlowLauncher-$VERSION.apk"
+          cp app/build/outputs/mapping/release/mapping.txt "dist/FlowLauncher-$VERSION-mapping.txt"
+          cd dist
+          sha256sum "FlowLauncher-$VERSION.apk" > SHA256SUMS
+
+      # 0.0.x builds are test releases.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "$VERSION" == 0.0.* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "FlowLauncher $VERSION" --generate-notes --verify-tag "${flags[@]}"
