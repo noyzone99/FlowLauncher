@@ -451,7 +451,9 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                 seedVisible = mode == HomeMode.Normal,
             )
             if (mode == HomeMode.Normal && !flow.visible) SeedButton(geometry, flow::open)
-            FlowContent(flow, status, stringResource(R.string.flow_title))
+            FlowContent(flow, status, stringResource(R.string.flow_title)) {
+                SystemIntents.start(context, SettingsActivity.editor(context, LauncherTree.Flow))
+            }
             FlowDock(
                 flow, recents,
                 onLaunch = { launch(it, null) },

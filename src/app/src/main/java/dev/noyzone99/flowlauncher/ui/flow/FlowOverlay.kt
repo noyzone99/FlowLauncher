@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -143,14 +144,14 @@ internal fun Offset.toPx(density: Density) = this * density.density
 
 /** Elements, heading and controls of the open Flow. Touches are handled by the gesture engine. */
 @Composable
-fun FlowContent(controller: FlowController, topInset: Dp, title: String, modifier: Modifier = Modifier) {
+fun FlowContent(controller: FlowController, topInset: Dp, title: String, modifier: Modifier = Modifier, onEdit: (() -> Unit)? = null) {
     val visible = controller.visible
     val scene = controller.scene
     val viewport = controller.viewport
     if (!visible || scene == null || viewport == null) return
     Box(modifier.fillMaxSize()) {
         for (node in scene.nodes) key(node.key) { FlowNode(controller, scene, viewport, node) }
-        FlowHeader(controller, topInset, title)
+        FlowHeader(controller, topInset, title, onEdit)
         if (controller.roots.isEmpty()) {
             Text(
                 stringResource(R.string.flow_empty),
@@ -237,7 +238,7 @@ private val HaloShape = RoundedCornerShape(percent = 36)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun BoxScope.FlowHeader(controller: FlowController, topInset: Dp, title: String) {
+private fun BoxScope.FlowHeader(controller: FlowController, topInset: Dp, title: String, onEdit: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     val heading by remember(title) {
         derivedStateOf {
@@ -298,6 +299,11 @@ private fun BoxScope.FlowHeader(controller: FlowController, topInset: Dp, title:
         if (nested) {
             FilledTonalIconButton(controller::back, Modifier.flowControl(controller, "back")) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
+            }
+        }
+        if (onEdit != null) {
+            FilledTonalIconButton(onEdit, Modifier.flowControl(controller, "edit")) {
+                Icon(Icons.Rounded.Edit, stringResource(R.string.edit_flow))
             }
         }
         FilledTonalIconButton(controller::close, Modifier.flowControl(controller, "close")) {

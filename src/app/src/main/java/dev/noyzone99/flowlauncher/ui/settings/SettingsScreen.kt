@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AppRegistration
-import androidx.compose.material.icons.rounded.Looks
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Check
@@ -114,7 +113,6 @@ fun SettingsScreen(
     onWidgets: () -> Unit,
     onPractice: () -> Unit,
     onWizard: () -> Unit,
-    onArcs: () -> Unit,
     onGuide: () -> Unit,
 ) {
     val services = LocalServices.current
@@ -166,12 +164,6 @@ fun SettingsScreen(
                     resources.getString(R.string.home_capacity, config.home.favorites.size, MAX_FAVORITES),
                 ) { onEditor(LauncherTree.Home) }
                 link(Icons.Rounded.Widgets, resources.getString(R.string.widgets), resources.getString(R.string.settings_widgets_text), onWidgets)
-                link(
-                    Icons.Rounded.Looks,
-                    resources.getString(R.string.settings_arcs),
-                    resources.getString(if (config.arcs == null) R.string.arcs_default else R.string.arcs_personal),
-                    onArcs,
-                )
                 row {
                     ChoiceRow(Icons.Rounded.FolderOpen, R.string.settings_folder_view, FolderView.entries, preferences.folderView, { it.label }) { value ->
                         change { it.copy(folderView = value) }
@@ -193,7 +185,7 @@ fun SettingsScreen(
                 link(
                     Icons.Rounded.Gesture,
                     resources.getString(R.string.settings_calibration),
-                    resources.getString(if (config.gestureProfile == null) R.string.calibration_default else R.string.calibration_personal),
+                    resources.getString(if (config.gestureProfile == null && config.arcs == null) R.string.calibration_default else R.string.calibration_personal),
                     onWizard,
                 )
             }

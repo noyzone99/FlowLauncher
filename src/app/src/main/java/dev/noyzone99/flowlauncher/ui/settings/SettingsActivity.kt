@@ -1,5 +1,6 @@
 package dev.noyzone99.flowlauncher.ui.settings
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -40,19 +41,18 @@ private data object PracticeRoute : NavKey
 private data object WizardRoute : NavKey
 
 @Serializable
-private data object ArcsRoute : NavKey
-
-@Serializable
 private data object GuideRoute : NavKey
 
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        val tree = LauncherTree.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_TREE) }
+        val start = if (tree != null) EditorRoute(tree) else MainRoute
         setContent {
             LauncherEnvironment(services) { config ->
                 SystemBars(darkIcons = !isDarkTheme(config.preferences.themeMode))
-                SettingsNavigation(config, onExit = ::finish, onEditWidgets = ::editWidgets)
+                SettingsNavigation(config, start, onExit = ::finish, onEditWidgets = ::editWidgets)
             }
         }
     }
@@ -61,11 +61,19 @@ class SettingsActivity : ComponentActivity() {
         startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_EDIT, HomeMode.EditWidgets.name))
         finish()
     }
+
+    companion object {
+        private const val EXTRA_TREE = "dev.noyzone99.flowlauncher.TREE"
+
+        /** Opens the editor of [tree] alone: going back returns to the Home. */
+        fun editor(context: Context, tree: LauncherTree): Intent =
+            Intent(context, SettingsActivity::class.java).putExtra(EXTRA_TREE, tree.name)
+    }
 }
 
 @Composable
-private fun SettingsNavigation(config: LauncherConfig, onExit: () -> Unit, onEditWidgets: () -> Unit) {
-    val stack = rememberNavBackStack(MainRoute)
+private fun SettingsNavigation(config: LauncherConfig, start: NavKey, onExit: () -> Unit, onEditWidgets: () -> Unit) {
+    val stack = rememberNavBackStack(start)
     fun back() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex) else onExit()
     }
@@ -84,7 +92,6 @@ private fun SettingsNavigation(config: LauncherConfig, onExit: () -> Unit, onEdi
                     onWidgets = onEditWidgets,
                     onPractice = { stack.add(PracticeRoute) },
                     onWizard = { stack.add(WizardRoute) },
-                    onArcs = { stack.add(ArcsRoute) },
                     onGuide = { stack.add(GuideRoute) },
                 )
             }
@@ -92,7 +99,6 @@ private fun SettingsNavigation(config: LauncherConfig, onExit: () -> Unit, onEdi
             entry<PracticeRoute> { PracticeScreen(config, ::back) }
             entry<GuideRoute> { WelcomeScreen(config.preferences.hand, firstRun = false, onDone = ::back) }
             entry<WizardRoute> { SetupWizard(config, firstRun = false, onClose = ::back) }
-            entry<ArcsRoute> { SetupWizard(config, firstRun = false, arcsOnly = true, onClose = ::back) }
         },
     )
 }
