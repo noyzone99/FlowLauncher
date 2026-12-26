@@ -147,17 +147,48 @@
     <string name="player_extras_text">Shuffle, repeat, favorite and whatever else the app offers, when there is room</string>
     <string name="font_flex" translatable="false">Flex</string>
     <string name="font_system">System</string>
+    <string name="font_geometric">Geometric</string>
+    <string name="font_grotesque">Grotesque</string>
+    <string name="font_condensed">Condensed</string>
     <string name="font_serif" translatable="false">Serif</string>
+    <string name="font_slab" translatable="false">Slab</string>
     <string name="font_mono" translatable="false">Mono</string>
+    <string name="font_typewriter">Typewriter</string>
     <string name="font_script">Script</string>
-    <string name="font_casual">Casual</string>
+    <string name="font_casual">Handwritten</string>
+    <string name="weight_light" translatable="false">Light</string>
+    <string name="weight_regular" translatable="false">Regular</string>
+    <string name="weight_semibold" translatable="false">SemiBold</string>
+    <string name="weight_bold" translatable="false">Bold</string>
+    <string name="weight_extrabold" translatable="false">ExtraBold</string>
+    <string name="player_separate">Separate players</string>
+    <string name="player_separate_text">One for each app, swipe sideways to change</string>
+    <string name="wrap">New folder</string>
+    <string name="extract">Move to Home</string>
+    <string name="extracted">%1$s is now on the Home screen</string>
+    <string name="swapped">%1$s is now on the Home screen, %2$s in %3$s</string>
+    <string name="swap_title">Which app makes room for it?</string>
+    <string name="swap_text">The Home screen is full: the app you choose takes the place of %1$s in %2$s.</string>
+    <string name="folder_edit_hint">%1$d of %2$d elements. Tap one for its options</string>
+    <string name="settings_backdrop">Background of Flow and apps</string>
+    <string name="backdrop_solid">Solid</string>
+    <string name="backdrop_translucent">Translucent</string>
+    <string name="settings_guide">How it works</string>
+    <string name="settings_guide_text">A short tour of the launcher</string>
+    <string name="welcome_title">Everything within reach of your thumb</string>
+    <string name="welcome_text">FlowLauncher puts your apps around the corner where your thumb rests. Here is how it works, in a few steps.</string>
+    <string name="welcome_flow_title">Flow, from the corner</string>
+    <string name="welcome_flow_text">Slide outwards from the corner to open it, turn your thumb to choose, then release on an app. Slide outwards again to enter a branch, back inwards to leave it.</string>
+    <string name="welcome_apps_title">All your apps</string>
+    <string name="welcome_apps_text">Swipe up anywhere on the Home screen for the complete list. Search is at the bottom, right where your thumb is.</string>
+    <string name="welcome_edit_title">Your Home screen</string>
+    <string name="welcome_edit_text">Touch and hold to edit. Drag an app onto another one to make a folder, or move and resize the widgets.</string>
+    <string name="welcome_start">Get started</string>
     <string name="a11y_branch">%1$s, branch</string>
     <string name="a11y_folder">%1$s, folder</string>
     <string name="a11y_move_earlier">Move earlier</string>
     <string name="a11y_move_later">Move later</string>
     <string name="a11y_remove">Remove %1$s</string>
-    <string name="a11y_page">Page %1$d of %2$d</string>
-    <string name="a11y_next_page">Next page</string>
     <string name="a11y_options">Options</string>
     <string name="a11y_alphabet">Alphabetical index</string>
     <string name="edit_flow">Edit Flow</string>
@@ -174,7 +205,7 @@
     <string name="settings_favorites">Favorites and folders</string>
     <string name="settings_folder_view">Folder view</string>
     <string name="folder_view_panel">Panel</string>
-    <string name="folder_view_fan">Fan</string>
+    <string name="folder_view_triangle">Triangle</string>
     <string name="settings_widgets_text">Add, move and resize</string>
     <string name="settings_flow_text">Branches, order and contents</string>
     <string name="settings_practice">Try Flow</string>
