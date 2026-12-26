@@ -113,8 +113,10 @@ private fun DrawScope.drawGuide(gesture: CalibrationGesture, corner: GestureCorn
             val radius = if (gesture == CalibrationGesture.Outward) NEAR + (FAR - NEAR) * progress else FAR - (FAR - NEAR) * progress
             drawCircle(color, 13.dp.toPx(), at(radius, middle), alpha = alpha * 0.55f)
         }
-        CalibrationGesture.Turn -> {
-            val radius = ARC * density
+        CalibrationGesture.Turn, CalibrationGesture.Reach -> {
+            // As far as the display allows, to invite the thumb to stretch.
+            val reach = if (gesture == CalibrationGesture.Turn) ARC else minOf(size.width / density - 48f, 340f)
+            val radius = reach * density
             val origin = corner.origin * density
             drawArc(
                 track,
@@ -127,7 +129,7 @@ private fun DrawScope.drawGuide(gesture: CalibrationGesture, corner: GestureCorn
             )
             // Back and forth, because both directions are part of the gesture.
             val swing = if (part < 0.5f) FastOutSlowInEasing.transform(part * 2f) else FastOutSlowInEasing.transform(2f - part * 2f)
-            drawCircle(color, 13.dp.toPx(), at(ARC, corner.minAngle + 12f + 66f * swing), alpha = 0.55f)
+            drawCircle(color, 13.dp.toPx(), at(reach, corner.minAngle + 12f + 66f * swing), alpha = 0.55f)
         }
         CalibrationGesture.Tap -> {
             val center = at(ARC * 0.8f, middle)

@@ -16,17 +16,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -76,13 +80,16 @@ import dev.noyzone99.flowlauncher.domain.gesture.TracePoint
 import dev.noyzone99.flowlauncher.domain.model.AppShortcut
 import dev.noyzone99.flowlauncher.domain.model.Folder
 import dev.noyzone99.flowlauncher.domain.model.Hand
+import dev.noyzone99.flowlauncher.domain.model.HomeArcs
 import dev.noyzone99.flowlauncher.domain.model.LauncherConfig
 import dev.noyzone99.flowlauncher.domain.model.LauncherNode
 import dev.noyzone99.flowlauncher.platform.SystemIntents
 import dev.noyzone99.flowlauncher.ui.common.LocalCatalog
 import dev.noyzone99.flowlauncher.ui.common.LocalHaptics
 import dev.noyzone99.flowlauncher.ui.common.LocalServices
+import dev.noyzone99.flowlauncher.ui.editor.rememberLabelHeight
 import dev.noyzone99.flowlauncher.ui.flow.FlowPractice
+import dev.noyzone99.flowlauncher.ui.home.HomeGeometry
 
 private enum class WizardStep(val title: Int, val text: Int, val gesture: CalibrationGesture? = null) {
     Hand(R.string.wizard_hand_title, R.string.wizard_hand_text),
@@ -90,6 +97,8 @@ private enum class WizardStep(val title: Int, val text: Int, val gesture: Calibr
     Turn(R.string.wizard_turn_title, R.string.wizard_turn_text, CalibrationGesture.Turn),
     Inward(R.string.wizard_inward_title, R.string.wizard_inward_text, CalibrationGesture.Inward),
     Tap(R.string.wizard_tap_title, R.string.wizard_tap_text, CalibrationGesture.Tap),
+    Reach(R.string.wizard_reach_title, R.string.wizard_reach_text, CalibrationGesture.Reach),
+    Arcs(R.string.wizard_arcs_title, R.string.wizard_arcs_text),
     Practice(R.string.wizard_practice_title, R.string.wizard_practice_text),
     DefaultHome(R.string.wizard_home_title, R.string.wizard_home_text),
 }
@@ -98,30 +107,34 @@ private enum class Feedback { None, Accepted, Rejected }
 
 /**
  * Guided calibration. Nothing is stored until the last confirmation, so leaving halfway keeps the
- * previous profile; on the first run skipping completes the setup with the default one.
+ * previous profile; on the first run skipping completes the setup with the default one. With
+ * [arcsOnly] it only places the arcs of the Home.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) {
+fun SetupWizard(config: LauncherConfig, firstRun: Boolean, arcsOnly: Boolean = false, onClose: () -> Unit) {
     val services = LocalServices.current
     val catalog = LocalCatalog.current
     val haptics = LocalHaptics.current
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val steps = remember {
-        WizardStep.entries.filter { it != WizardStep.DefaultHome || (firstRun && !SystemIntents.isDefaultHome(context)) }
+        if (arcsOnly) listOf(WizardStep.Reach, WizardStep.Arcs) else WizardStep.entries.filter { it != WizardStep.DefaultHome || (firstRun && !SystemIntents.isDefaultHome(context)) }
     }
     var position by remember { mutableIntStateOf(0) }
     var hand by remember { mutableStateOf(config.preferences.hand) }
     val samples = remember { mutableStateMapOf<CalibrationGesture, List<GestureSample>>() }
     var feedback by remember { mutableStateOf(Feedback.None) }
     var opened by remember { mutableStateOf<String?>(null) }
+    var arcs by remember { mutableStateOf(config.arcs) }
+    var manual by remember { mutableStateOf(false) }
     val step = steps[position]
 
-    fun finish(profile: GestureProfile?, keepPrevious: Boolean) {
+    fun finish(profile: GestureProfile?) {
         services.store.update {
             it.copy(
-                gestureProfile = if (keepPrevious) it.gestureProfile else profile,
+                gestureProfile = if (arcsOnly) it.gestureProfile else profile,
+                arcs = arcs,
                 preferences = it.preferences.copy(hand = hand, setupCompleted = true),
             )
         }
@@ -137,18 +150,34 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
         val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val corner = GestureCorner.of(maxWidth.value, (maxHeight - navigation).value, hand)
+        val status = WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues().calculateTopPadding()
+        val labelHeight = rememberLabelHeight()
+        val geometry = remember(maxWidth, maxHeight, status, navigation, labelHeight, hand) {
+            HomeGeometry(maxWidth.value, maxHeight.value, status.value, navigation.value, labelHeight.value, hand)
+        }
         val profile = remember(samples.toMap(), maxWidth, maxHeight, density) {
             Calibration.learn(samples, maxWidth.value, maxHeight.value, density)
         }
 
+        fun advance() = if (position == steps.lastIndex) finish(profile) else go(position + 1)
+        val forward = stringResource(if (position == steps.lastIndex) R.string.save else R.string.next)
+
         val header = @Composable {
             WizardHeader(
                 step = step,
+                brief = step == WizardStep.Arcs && manual,
                 progress = (position + 1f) / steps.size,
                 canGoBack = position > 0 || !firstRun,
                 onBack = { if (position > 0) go(position - 1) else onClose() },
                 skipLabel = stringResource(if (firstRun) R.string.skip else R.string.cancel),
-                onSkip = { if (firstRun) finish(null, keepPrevious = false) else onClose() },
+                onSkip = {
+                    if (firstRun) {
+                        arcs = null
+                        finish(null)
+                    } else {
+                        onClose()
+                    }
+                },
             )
         }
 
@@ -158,14 +187,16 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
         val gesture = step.gesture
         when {
             gesture != null -> {
+                // The arcs are measured from the seed, the gestures from the edges of the display.
+                val pivot = if (gesture == CalibrationGesture.Reach) GestureCorner(geometry.origin, hand) else corner
                 val recorded = samples[gesture].orEmpty()
                 val full = recorded.size >= MAX_CALIBRATION_SAMPLES
                 CalibrationPad(
                     gesture = gesture,
-                    corner = corner,
+                    corner = pivot,
                     enabled = !full,
                     onGesture = { trace: List<TracePoint> ->
-                        val sample = Calibration.measure(trace, corner)
+                        val sample = Calibration.measure(trace, pivot)
                         val valid = sample != null && sample.matches(gesture)
                         if (valid) samples[gesture] = samples[gesture].orEmpty() + sample
                         feedback = if (valid) Feedback.Accepted else Feedback.Rejected
@@ -176,16 +207,39 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
                 Column {
                     header()
                     SampleCounter(recorded.size, feedback, Modifier.padding(horizontal = 24.dp))
+                    if (gesture == CalibrationGesture.Reach) {
+                        TextButton({ manual = true; go(position + 1) }, Modifier.padding(horizontal = 12.dp)) { Text(stringResource(R.string.arcs_manual)) }
+                    }
                     WizardButtons {
                         OutlinedButton({ samples[gesture] = recorded.dropLast(1); feedback = Feedback.None }, enabled = recorded.isNotEmpty()) {
                             Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(ButtonDefaults.IconSize))
                             Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                             Text(stringResource(R.string.wizard_undo_last))
                         }
-                        Button({ go(position + 1) }, enabled = recorded.isNotEmpty()) { Text(stringResource(R.string.next)) }
+                        Button(
+                            {
+                                if (gesture == CalibrationGesture.Reach) {
+                                    val outer = (Calibration.reach(samples) ?: geometry.area.widest) / geometry.area.widest
+                                    arcs = geometry.area.nearest(HomeArcs(outer * HomeArcs().inner, outer))
+                                    manual = false
+                                }
+                                go(position + 1)
+                            },
+                            enabled = recorded.isNotEmpty(),
+                        ) { Text(stringResource(R.string.next)) }
                     }
                 }
             }
+            step == WizardStep.Arcs -> ArcsStep(
+                geometry = geometry,
+                arcs = arcs ?: HomeArcs(),
+                manual = manual,
+                forward = forward,
+                header = header,
+                onArcs = { arcs = it },
+                onManual = { manual = it },
+                onDone = ::advance,
+            )
             step == WizardStep.Practice -> FlowPractice(
                 roots = practiceRoots,
                 profile = profile,
@@ -198,9 +252,7 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
                     opened?.let { StatusRow(stringResource(R.string.wizard_practice_done, it), false, Modifier.padding(horizontal = 24.dp)) }
                     WizardButtons {
                         OutlinedButton({ samples.clear(); go(1) }) { Text(stringResource(R.string.wizard_restart)) }
-                        Button({ if (position == steps.lastIndex) finish(profile, false) else go(position + 1) }) {
-                            Text(stringResource(if (position == steps.lastIndex) R.string.save else R.string.next))
-                        }
+                        Button(::advance) { Text(forward) }
                     }
                 }
             }
@@ -209,13 +261,13 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
                 header()
                 Spacer(Modifier.height(12.dp))
                 WizardButtons {
-                    OutlinedButton({ finish(profile, false) }) { Text(stringResource(R.string.later)) }
+                    OutlinedButton({ finish(profile) }) { Text(stringResource(R.string.later)) }
                     Button({
                         val role = SystemIntents.requestHomeRole(context)
                         if (role != null) request.launch(role) else SystemIntents.start(context, SystemIntents.homeSettings)
                         // Once chosen, the system replaces this activity with a new Home and no result
                         // arrives here: the calibration must already be stored.
-                        finish(profile, false)
+                        finish(profile)
                     }) {
                         Icon(Icons.Rounded.Home, null, Modifier.size(ButtonDefaults.IconSize))
                         Spacer(Modifier.size(ButtonDefaults.IconSpacing))
@@ -239,7 +291,7 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun WizardHeader(step: WizardStep, progress: Float, canGoBack: Boolean, onBack: () -> Unit, skipLabel: String, onSkip: () -> Unit) {
+private fun WizardHeader(step: WizardStep, brief: Boolean, progress: Float, canGoBack: Boolean, onBack: () -> Unit, skipLabel: String, onSkip: () -> Unit) {
     val shown by animateFloatAsState(progress, MaterialTheme.motionScheme.slowSpatialSpec(), label = "progress")
     Column(Modifier.statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -251,7 +303,8 @@ private fun WizardHeader(step: WizardStep, progress: Float, canGoBack: Boolean, 
             LinearWavyProgressIndicator({ shown.coerceIn(0f, 1f) }, Modifier.weight(1f).padding(horizontal = 8.dp))
             TextButton(onSkip) { Text(skipLabel) }
         }
-        AnimatedContent(
+        // The controls need the room of the instructions.
+        if (!brief) AnimatedContent(
             step,
             transitionSpec = {
                 val direction = if (targetState > initialState) 1 else -1
@@ -272,11 +325,12 @@ private fun WizardHeader(step: WizardStep, progress: Float, canGoBack: Boolean, 
 }
 
 @Composable
-private fun WizardButtons(content: @Composable () -> Unit) {
-    Row(
+internal fun WizardButtons(alignment: Alignment.Horizontal = Alignment.End, content: @Composable () -> Unit) {
+    // With large fonts the buttons go on more lines instead of breaking their texts.
+    FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp, alignment),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) { content() }
 }
 
@@ -314,7 +368,7 @@ private fun SampleCounter(count: Int, feedback: Feedback, modifier: Modifier) {
 }
 
 @Composable
-private fun StatusRow(text: String, error: Boolean, modifier: Modifier = Modifier, icon: Boolean = true) {
+internal fun StatusRow(text: String, error: Boolean, modifier: Modifier = Modifier, icon: Boolean = true) {
     val color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (icon) Icon(if (error) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle, null, Modifier.size(20.dp), tint = color)

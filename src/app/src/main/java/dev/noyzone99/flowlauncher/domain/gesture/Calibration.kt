@@ -8,7 +8,8 @@ import kotlin.math.hypot
 
 const val MAX_CALIBRATION_SAMPLES = 10
 
-enum class CalibrationGesture { Outward, Turn, Inward, Tap }
+/** [Reach] is a wide arc with the thumb stretched: it places the arcs of the Home, not the profile of the gestures. */
+enum class CalibrationGesture { Outward, Turn, Inward, Tap, Reach }
 
 data class TracePoint(val position: Offset, val timeMillis: Long)
 
@@ -20,6 +21,8 @@ data class GestureSample(
     val angleLow: Float,
     val angleHigh: Float,
     val maxRadius: Float,
+    /** Radius at which the gesture spent half of its points. */
+    val radius: Float,
     val durationMillis: Float,
 ) {
     fun matches(gesture: CalibrationGesture): Boolean = when (gesture) {
@@ -28,6 +31,7 @@ data class GestureSample(
         CalibrationGesture.Turn ->
             angleHigh - angleLow >= 12f && tangent >= 22f && tangent >= abs(radial) * 0.8f
         CalibrationGesture.Tap -> jitter <= 14f && durationMillis < 700f
+        CalibrationGesture.Reach -> angleHigh - angleLow >= 30f && radius >= 110f && tangent >= abs(radial)
     }
 }
 
@@ -44,6 +48,7 @@ object Calibration {
             angleLow = polar.minOf { it.angle } - corner.minAngle,
             angleHigh = polar.maxOf { it.angle } - corner.minAngle,
             maxRadius = polar.maxOf { it.radius },
+            radius = polar.map { it.radius }.sorted()[polar.size / 2],
             durationMillis = (trace.last().timeMillis - trace.first().timeMillis).toFloat(),
         )
     }
@@ -80,6 +85,9 @@ object Calibration {
         ).adaptedTo(width, height, density)
     }
 
+    /** Mean distance from the corner of the arcs traced with the thumb stretched, or null without any. */
+    fun reach(samples: Map<CalibrationGesture, List<GestureSample>>): Float? = mean(CalibrationGesture.Reach, samples)?.radius
+
     private fun mean(
         gesture: CalibrationGesture,
         samples: Map<CalibrationGesture, List<GestureSample>>,
@@ -94,6 +102,7 @@ object Calibration {
             angleLow = average { it.angleLow },
             angleHigh = average { it.angleHigh },
             maxRadius = average { it.maxRadius },
+            radius = average { it.radius },
             durationMillis = average { it.durationMillis },
         )
     }

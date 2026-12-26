@@ -96,4 +96,14 @@ class CalibrationTest {
         assertEquals(HomeIntent.None, classify(Offset(206f, 640f), Offset(40f, 0f)))
         assertEquals(HomeIntent.Undecided, classify(Offset(206f, 640f), Offset(0f, -4f)))
     }
+
+    @Test
+    fun reachIsTheRadiusOfAWideArc() {
+        val wide = sample(300f, -80f, 300f, -15f)
+        assertTrue(wide.matches(CalibrationGesture.Reach))
+        assertEquals(300f, Calibration.reach(mapOf(CalibrationGesture.Reach to listOf(wide)))!!, 1f)
+        assertFalse(sample(300f, -50f, 300f, -35f).matches(CalibrationGesture.Reach))
+        assertFalse(sample(60f, -45f, 180f, -45f).matches(CalibrationGesture.Reach))
+        assertNull(Calibration.reach(emptyMap()))
+    }
 }
