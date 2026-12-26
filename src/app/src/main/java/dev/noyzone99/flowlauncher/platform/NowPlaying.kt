@@ -22,7 +22,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.net.toUri
-import dev.noyzone99.flowlauncher.R
+import dev.noyzone99.flowlauncher.domain.widget.PlayerSlot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,7 +44,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Button defined by the app that is playing, with its own icon: favorite, speed, skip 15 seconds. */
-class PlayerAction(val id: String, val label: String, val icon: ImageBitmap, val run: () -> Unit)
+class PlayerAction(val id: String, val label: String, val icon: ImageBitmap, val available: Boolean = true, val run: () -> Unit) {
+    fun disabled() = PlayerAction(id, label, icon, available = false) { }
+}
 
 enum class RepeatMode { Off, All, One }
 
@@ -82,7 +84,8 @@ data class NowPlaying(
     /** Null when the app does not offer them, or offers them among its own [actions]. */
     val shuffle: Boolean?,
     val repeat: RepeatMode?,
-    val actions: List<PlayerAction>,
+    /** At most one for each place. The ones that the app has withdrawn stay, not available. */
+    val actions: Map<PlayerSlot, PlayerAction>,
     val remote: PlayerRemote,
     val source: PlayerSource = PlayerSource.Session,
 ) {
@@ -97,9 +100,7 @@ data class NowPlaying(
         fun idle(source: PlayerSource, packageName: String, app: String, title: String, artist: String, art: Bitmap?, remote: PlayerRemote) = NowPlaying(
             packageName, app, title, artist, art,
             playing = false, position = 0, updatedAt = 0, speed = 0f, duration = 0, canSeek = false,
-            // A player that is not there keeps the look of the others.
-            previous = Skip.Track.takeIf { source == PlayerSource.None }, next = Skip.Track.takeIf { source == PlayerSource.None },
-            shuffle = null, repeat = null, actions = emptyList(), remote = remote, source = source,
+            previous = null, next = null, shuffle = null, repeat = null, actions = emptyMap(), remote = remote, source = source,
         )
     }
 }
@@ -153,13 +154,16 @@ private class SessionRemote(private val controller: MediaControllerCompat) : Pla
 @OptIn(ExperimentalCoroutinesApi::class)
 class NowPlayingMonitor(private val context: Context, private val scope: CoroutineScope, private val access: NotificationAccess) {
     private val manager = context.getSystemService(MediaSessionManager::class.java)
-    private val icons = mutableMapOf<String, ImageBitmap?>()
+    private val icons = mutableMapOf<String, ActionIcon?>()
 
     private val starter = PlayerStarter(context, access)
     private val history = PlayerHistory(context, scope)
     private val requested = MutableStateFlow<String?>(null)
     private var start: Job? = null
     private var inFront = false
+
+    /** Session for which each app has already answered whether it can start again. */
+    private val asked = mutableMapOf<String, MediaSession.Token>()
 
     /** Null until the first reading. */
     val players: StateFlow<Players?> = access.granted
@@ -179,6 +183,7 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
                     withTimeoutOrNull(patience) { players.first { it?.apps?.any { app -> app.packageName == packageName && app.playing } == true } } != null
                 }
                 // An app that wants to be opened first, unless the user has gone elsewhere.
+                history.mark(packageName, if (started) Resumption.Yes else Resumption.No)
                 if (!started && inFront) starter.open(packageName)
             } finally {
                 if (requested.value == packageName) requested.value = null
@@ -202,6 +207,9 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
         var metadata: MediaMetadataCompat? = controller.metadata
         var art: Bitmap? = null
 
+        /** The last button seen in each place, for when the app withdraws it between two tracks. */
+        val buttons = mutableMapOf<PlayerSlot, PlayerAction>()
+
         init {
             controller.registerCallback(this, Handler(Looper.getMainLooper()))
             readArt()
@@ -209,7 +217,9 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
 
         val playing get() = playback?.state in PLAYING
         val shown get() = !title.isNullOrBlank() && playback?.state.let { it != null && it != PlaybackStateCompat.STATE_NONE }
-        val title get() = metadata?.run { getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE) ?: getString(MediaMetadataCompat.METADATA_KEY_TITLE) }
+        val title get() = metadata?.title
+        private val MediaMetadataCompat.title
+            get() = getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE) ?: getString(MediaMetadataCompat.METADATA_KEY_TITLE)
 
         private fun readArt() {
             val data = metadata
@@ -223,12 +233,13 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
         }
 
         override fun onMetadataChanged(changed: MediaMetadataCompat?) {
+            // Between two tracks some apps publish nothing for a moment.
+            if (changed?.title.isNullOrBlank() && !title.isNullOrBlank()) return
             metadata = changed
             readArt()
             onChange()
         }
 
-        fun track() = describe(this).let { PlayedTrack(it.packageName, it.title, it.artist) }
         override fun onSessionReady() = onChange()
         override fun onShuffleModeChanged(shuffleMode: Int) = onChange()
         override fun onRepeatModeChanged(repeatMode: Int) = onChange()
@@ -241,28 +252,40 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
         // The system puts the last used first: here nobody changes place while the user scrolls.
         val order = mutableListOf<String>()
         history.load()
-        val (resumable, installed) = withContext(Dispatchers.IO) {
-            val all = starter.resumable()
-            all to all.filter(starter::isMusicPlayer).sortedBy { label(it).lowercase() }
-        }
+        val candidates = withContext(Dispatchers.IO) { starter.candidates() }
+        fun canRest(name: String) = name in candidates && history.tracks.any { it.packageName == name && it.resumption in RESUMABLE }
 
         fun publish() {
             // Whoever is playing, then the one shown until now, then the most recent according to the system.
-            val chosen = tracked.entries.firstOrNull { it.value.playing && it.value.shown }
-                ?: tracked.entries.firstOrNull { it.key == current && it.value.shown }
-                ?: tracked.entries.firstOrNull { it.value.shown }
+            val controls = access.players.value
+            val open = tracked.entries.filter { (_, session) ->
+                val name = session.controller.packageName
+                // A paused app without controls in the shade is closed: it stays only if it can start again.
+                session.shown && (session.playing || controls == null || name in controls || canRest(name))
+            }
+            val chosen = open.firstOrNull { it.value.playing } ?: open.firstOrNull { it.key == current } ?: open.firstOrNull()
             current = chosen?.key
-            val byApp = tracked.values.filter { it.shown }.groupBy { it.controller.packageName }
+            val byApp = open.map { it.value }.groupBy { it.controller.packageName }
                 .mapValues { (_, sessions) -> sessions.firstOrNull { it === chosen?.value } ?: sessions.firstOrNull { it.playing } ?: sessions.first() }
-            byApp.values.filter { it.playing && it.controller.packageName in resumable }.forEach { history.record(it.track(), it.art) }
-            // Those that were playing come before the ones that are only installed.
-            val resting = (history.tracks.map { it.packageName }.filter { it in resumable } + installed).distinct() - byApp.keys
+            val described = byApp.mapValues { (_, session) -> describe(session) }
+            described.values.filter { it.packageName in candidates }.forEach { media ->
+                history.record(media.packageName, media.title, media.artist, media.art, first = media.playing && media.packageName == chosen?.value?.controller?.packageName)
+            }
+            // Only what was heard on this device and can start again, like in the shade.
+            val resting = history.tracks.map { it.packageName }.filter(::canRest) - byApp.keys
             val shown = byApp.keys + resting.take((MAX_APPS - byApp.size).coerceAtLeast(0))
             order.retainAll(shown)
             order += shown - order.toSet()
-            val apps = order.map { name -> byApp[name]?.let(::describe) ?: rest(name) }
+            val apps = order.map { name -> described[name] ?: rest(name) }
             val playing = apps.firstOrNull { it.packageName == chosen?.value?.controller?.packageName }
             trySend(Players(playing, apps, playing?.packageName ?: history.tracks.firstOrNull()?.packageName))
+        }
+
+        fun ask(name: String) {
+            launch {
+                history.mark(name, starter.ask(name))
+                publish()
+            }
         }
 
         fun load(target: Tracked, uri: Uri) {
@@ -287,11 +310,19 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
             val previous = LinkedHashMap(tracked)
             tracked.clear()
             for (controller in controllers) {
+                val name = controller.packageName
+                if (controller.sessionToken !in previous && name in candidates && asked[name] != controller.sessionToken) {
+                    asked[name] = controller.sessionToken
+                    ask(name)
+                }
                 tracked[controller.sessionToken] = previous.remove(controller.sessionToken) ?: Tracked(controller, ::publish, ::load)
             }
             previous.values.forEach { it.release() }
             publish()
         }
+
+        history.tracks.filter { it.resumption == Resumption.Unknown && it.packageName in candidates }.forEach { ask(it.packageName) }
+        launch { access.players.collect { publish() } }
 
         val listener = MediaSessionManager.OnActiveSessionsChangedListener { update(it.orEmpty()) }
         try {
@@ -321,7 +352,7 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
         return NowPlaying.idle(
             PlayerSource.Resting, packageName, app,
             title = last?.title ?: app,
-            artist = last?.artist ?: context.getString(R.string.player_ready),
+            artist = last?.artist.orEmpty(),
             art = history.cover(packageName),
             remote = remote,
         )
@@ -337,12 +368,16 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
 
         val custom = playback?.customActions.orEmpty().mapNotNull { action ->
             icon(controller.packageName, action.icon)?.let { icon ->
-                PlayerAction(action.action, action.name?.toString().orEmpty(), icon) {
-                    controller.transportControls.sendCustomAction(action, action.extras)
-                }
+                PlayerSlot.of(action.action, action.name?.toString().orEmpty(), icon.name) to
+                    PlayerAction(action.action, action.name?.toString().orEmpty(), icon.image) {
+                        controller.transportControls.sendCustomAction(action, action.extras)
+                    }
             }
+        }.groupBy({ it.first }, { it.second }).mapValues { (slot, actions) ->
+            actions.firstOrNull { it.id == session.buttons[slot]?.id } ?: actions.first()
         }
-        fun alreadyIn(word: String) = playback?.customActions.orEmpty().any { word in "${it.action} ${it.name}".lowercase() }
+        session.buttons.keys.minus(custom.keys).forEach { slot -> session.buttons[slot] = session.buttons.getValue(slot).disabled() }
+        session.buttons += custom
         val duration = metadata?.getLong(MediaMetadataCompat.METADATA_KEY_DURATION)?.coerceAtLeast(0) ?: 0
         return NowPlaying(
             packageName = controller.packageName,
@@ -364,29 +399,34 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
             previous = skip(PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS, PlaybackStateCompat.ACTION_REWIND),
             next = skip(PlaybackStateCompat.ACTION_SKIP_TO_NEXT, PlaybackStateCompat.ACTION_FAST_FORWARD),
             shuffle = controller.shuffleMode
-                .takeIf { offers(PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE) && it != PlaybackStateCompat.SHUFFLE_MODE_INVALID && !alreadyIn("shuffle") }
+                .takeIf { offers(PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE) && it != PlaybackStateCompat.SHUFFLE_MODE_INVALID && PlayerSlot.Shuffle !in session.buttons }
                 ?.let { it != PlaybackStateCompat.SHUFFLE_MODE_NONE },
-            repeat = when (controller.repeatMode.takeIf { offers(PlaybackStateCompat.ACTION_SET_REPEAT_MODE) && !alreadyIn("repeat") }) {
+            repeat = when (controller.repeatMode.takeIf { offers(PlaybackStateCompat.ACTION_SET_REPEAT_MODE) && PlayerSlot.Repeat !in session.buttons }) {
                 PlaybackStateCompat.REPEAT_MODE_NONE -> RepeatMode.Off
                 PlaybackStateCompat.REPEAT_MODE_ONE -> RepeatMode.One
                 PlaybackStateCompat.REPEAT_MODE_ALL, PlaybackStateCompat.REPEAT_MODE_GROUP -> RepeatMode.All
                 else -> null
             },
-            actions = custom,
+            actions = session.buttons.toMap(),
             remote = SessionRemote(controller),
         )
     }
 
-    private fun icon(packageName: String, resource: Int): ImageBitmap? = icons.getOrPut("$packageName/$resource") {
+    /** The name of the resource tells what a button does, whatever the language of the app is. */
+    private class ActionIcon(val name: String, val image: ImageBitmap)
+
+    private fun icon(packageName: String, resource: Int): ActionIcon? = icons.getOrPut("$packageName/$resource") {
         runCatching {
-            ResourcesCompat.getDrawable(context.packageManager.getResourcesForApplication(packageName), resource, null)
-                ?.toBitmap(ICON_SIZE, ICON_SIZE)?.asImageBitmap()
+            val resources = context.packageManager.getResourcesForApplication(packageName)
+            ResourcesCompat.getDrawable(resources, resource, null)
+                ?.let { ActionIcon(resources.getResourceEntryName(resource), it.toBitmap(ICON_SIZE, ICON_SIZE).asImageBitmap()) }
         }.getOrNull()
     }
 
     private companion object {
         const val MAX_ART = 640
         const val MAX_APPS = 5
+        val RESUMABLE = setOf(Resumption.Yes, Resumption.Refused)
         const val ICON_SIZE = 96
         val PLAYING = setOf(
             PlaybackStateCompat.STATE_PLAYING,

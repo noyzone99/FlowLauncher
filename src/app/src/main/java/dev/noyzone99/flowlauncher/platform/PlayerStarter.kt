@@ -4,13 +4,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
-import android.content.pm.ApplicationInfo
 import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.os.Bundle
 import android.os.IBinder
 import android.service.media.MediaBrowserService
+import android.util.Log
 import android.view.KeyEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
@@ -20,24 +20,38 @@ class PlayerStarter(private val context: Context, private val access: Notificati
     private val packages = context.packageManager
     private val service = Intent(MediaBrowserService.SERVICE_INTERFACE)
 
-    /** Apps that can start again by themselves. The system asks for the same service. */
-    fun resumable(): Set<String> = packages.queryIntentServices(service, 0)
+    /** Apps with the service that starts them again, which not all of them really support. */
+    fun candidates(): Set<String> = packages.queryIntentServices(service, 0)
         .filter { it.serviceInfo.exported && it.serviceInfo.packageName != context.packageName }
         .map { it.serviceInfo.packageName }
         .filter { packages.getLaunchIntentForPackage(it) != null }
         .toSet()
 
-    /** Those made to listen: many others have the service only for something they read aloud. */
-    fun isMusicPlayer(packageName: String): Boolean {
-        val category = runCatching { packages.getApplicationInfo(packageName, 0).category }.getOrDefault(ApplicationInfo.CATEGORY_UNDEFINED)
-        val music = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC).setPackage(packageName)
-        return category == ApplicationInfo.CATEGORY_AUDIO || packages.queryIntentActivities(music, 0).isNotEmpty()
+    /**
+     * Asks the app for the last track, like the system does before keeping its player in the shade.
+     * Whoever has nothing to play again needs to be opened.
+     */
+    suspend fun ask(packageName: String): Resumption {
+        val component = browserOf(packageName) ?: return Resumption.No
+        val answer = connected(component) { browser ->
+            val children = CompletableDeferred<List<MediaBrowser.MediaItem>>()
+            browser.subscribe(
+                browser.root,
+                object : MediaBrowser.SubscriptionCallback() {
+                    override fun onChildrenLoaded(parent: String, items: List<MediaBrowser.MediaItem>) { children.complete(items) }
+                    override fun onError(parent: String) { children.complete(emptyList()) }
+                },
+            )
+            val items = withTimeoutOrNull(4_000) { children.await() }
+            if (items?.firstOrNull()?.isPlayable == true) Resumption.Yes else Resumption.No
+        } ?: Resumption.Refused
+        Log.i(TAG, "$packageName can start again: $answer")
+        return answer
     }
 
     /** From the most direct way to the least one. [started] waits for the app to play. */
     suspend fun start(packageName: String, started: suspend (Long) -> Boolean): Boolean {
-        val browser = packages.queryIntentServices(Intent(service).setPackage(packageName), 0).firstOrNull()
-            ?.serviceInfo?.let { ComponentName(it.packageName, it.name) }
+        val browser = browserOf(packageName)
         return throughSession(packageName, started) ||
             browser != null && (throughBrowser(browser, started) || throughButton(browser, started))
     }
@@ -57,7 +71,19 @@ class PlayerStarter(private val context: Context, private val access: Notificati
         return started(3_000)
     }
 
-    private suspend fun throughBrowser(component: ComponentName, started: suspend (Long) -> Boolean): Boolean {
+    private suspend fun throughBrowser(component: ComponentName, started: suspend (Long) -> Boolean): Boolean =
+        connected(component) { browser ->
+            MediaController(context, browser.sessionToken).transportControls.play()
+            // The connection keeps the app alive until it has started its own service.
+            started(6_000)
+        } ?: false
+
+    private fun browserOf(packageName: String): ComponentName? =
+        packages.queryIntentServices(Intent(service).setPackage(packageName), 0).firstOrNull()
+            ?.serviceInfo?.let { ComponentName(it.packageName, it.name) }
+
+    /** Null when the app does not accept the connection. */
+    private suspend fun <T> connected(component: ComponentName, action: suspend (MediaBrowser) -> T): T? {
         val connected = CompletableDeferred<Boolean>()
         val callback = object : MediaBrowser.ConnectionCallback() {
             override fun onConnected() { connected.complete(true) }
@@ -68,12 +94,9 @@ class PlayerStarter(private val context: Context, private val access: Notificati
         val browser = MediaBrowser(context, component, callback, recent)
         return try {
             browser.connect()
-            if (withTimeoutOrNull(4_000) { connected.await() } != true) return false
-            MediaController(context, browser.sessionToken).transportControls.play()
-            // The connection keeps the app alive until it has started its own service.
-            started(6_000)
+            if (withTimeoutOrNull(4_000) { connected.await() } == true) action(browser) else null
         } catch (_: IllegalStateException) {
-            false
+            null
         } finally {
             browser.disconnect()
         }
@@ -104,5 +127,9 @@ class PlayerStarter(private val context: Context, private val access: Notificati
         } finally {
             context.unbindService(connection)
         }
+    }
+
+    private companion object {
+        const val TAG = "PlayerStarter"
     }
 }

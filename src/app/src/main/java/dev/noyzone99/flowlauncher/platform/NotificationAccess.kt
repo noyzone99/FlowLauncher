@@ -40,6 +40,9 @@ class NotificationAccess(private val context: Context) {
     val granted: StateFlow<Boolean> = state.asStateFlow()
     val timers: StateFlow<List<RunningTimer>> = FlowNotificationListener.timers.asStateFlow()
 
+    /** Apps with media controls among the notifications, or null while they are not known. */
+    val players: StateFlow<Set<String>?> = FlowNotificationListener.players.asStateFlow()
+
     init {
         refresh()
     }
@@ -56,20 +59,27 @@ class NotificationAccess(private val context: Context) {
             .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component.flattenToString())
 }
 
-/** Reads only the notifications of the clock apps. Nothing is stored or sent. */
+/** Reads only the notifications of the clock apps, and which apps show media controls. Nothing is stored or sent. */
 class FlowNotificationListener : NotificationListenerService() {
     private val clocks = mutableMapOf<String, Boolean>()
+    private val media = mutableMapOf<String, String>()
 
     override fun onListenerConnected() {
         val found = runCatching { activeNotifications.orEmpty().toList() }.getOrDefault(emptyList())
         timers.value = found.mapNotNull(::timer)
+        media.clear()
+        found.filter { it.hasMedia }.forEach { media[it.key] = it.packageName }
+        players.value = media.values.toSet()
     }
 
     override fun onListenerDisconnected() {
         timers.value = emptyList()
+        players.value = null
     }
 
     override fun onNotificationPosted(notification: StatusBarNotification) {
+        if (notification.hasMedia) media[notification.key] = notification.packageName else media.remove(notification.key)
+        players.value = media.values.toSet()
         if (!isClock(notification.packageName)) return
         val timer = timer(notification)
         val others = timers.value.filter { it.key != notification.key }
@@ -78,7 +88,11 @@ class FlowNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(notification: StatusBarNotification) {
         timers.value = timers.value.filter { it.key != notification.key }
+        media.remove(notification.key)
+        players.value = media.values.toSet()
     }
+
+    private val StatusBarNotification.hasMedia get() = notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
 
     private fun isClock(packageName: String) = clocks.getOrPut(packageName) {
         packageManager.resolveActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).setPackage(packageName), 0) != null
@@ -110,6 +124,7 @@ class FlowNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        internal val players = MutableStateFlow<Set<String>?>(null)
         internal val timers = MutableStateFlow<List<RunningTimer>>(emptyList())
         private val CLOCK = Regex("""[-−]?\d{1,2}(:\d{2}){1,2}([.,]\d+)?""")
     }
