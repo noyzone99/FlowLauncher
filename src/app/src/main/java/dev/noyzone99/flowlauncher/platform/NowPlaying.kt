@@ -283,7 +283,8 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
 
         fun ask(name: String) {
             launch {
-                history.mark(name, starter.ask(name))
+                val answer = starter.ask(name)
+                if (answer == Resumption.Unknown) asked.remove(name) else history.mark(name, answer)
                 publish()
             }
         }
@@ -321,7 +322,10 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
             publish()
         }
 
-        history.tracks.filter { it.resumption == Resumption.Unknown && it.packageName in candidates }.forEach { ask(it.packageName) }
+        // The answers are kept, but an update of the app can change what it declares.
+        history.tracks.map { it.packageName to it.resumption }
+            .filter { (name, answer) -> name in candidates && (answer == Resumption.Unknown || answer == Resumption.No && starter.resumesByDeclaration(name)) }
+            .forEach { (name, _) -> ask(name) }
         launch { access.players.collect { publish() } }
 
         val listener = MediaSessionManager.OnActiveSessionsChangedListener { update(it.orEmpty()) }

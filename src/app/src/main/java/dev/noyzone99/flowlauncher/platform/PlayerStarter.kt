@@ -28,12 +28,21 @@ class PlayerStarter(private val context: Context, private val access: Notificati
         .toSet()
 
     /**
+     * Media3 tells only the system that an app can start again, and the others get its library. The
+     * condition is the same for everybody though: its service and a single receiver of the play button.
+     */
+    fun resumesByDeclaration(packageName: String): Boolean =
+        packages.queryIntentServices(Intent(MEDIA3_LIBRARY).setPackage(packageName), 0).isNotEmpty() &&
+            packages.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(packageName), 0).size == 1
+
+    /**
      * Asks the app for the last track, like the system does before keeping its player in the shade.
      * Whoever has nothing to play again needs to be opened.
      */
     suspend fun ask(packageName: String): Resumption {
         val component = browserOf(packageName) ?: return Resumption.No
-        val answer = connected(component) { browser ->
+        var refused = false
+        val answer = if (resumesByDeclaration(packageName)) Resumption.Yes else connected(component, { refused = true }) { browser ->
             val children = CompletableDeferred<List<MediaBrowser.MediaItem>>()
             browser.subscribe(
                 browser.root,
@@ -43,8 +52,12 @@ class PlayerStarter(private val context: Context, private val access: Notificati
                 },
             )
             val items = withTimeoutOrNull(4_000) { children.await() }
-            if (items?.firstOrNull()?.isPlayable == true) Resumption.Yes else Resumption.No
-        } ?: Resumption.Refused
+            when {
+                items == null -> Resumption.Unknown
+                items.firstOrNull()?.isPlayable == true -> Resumption.Yes
+                else -> Resumption.No
+            }
+        } ?: if (refused) Resumption.Refused else Resumption.Unknown // Closed in the meantime, or too slow.
         Log.i(TAG, "$packageName can start again: $answer")
         return answer
     }
@@ -82,12 +95,15 @@ class PlayerStarter(private val context: Context, private val access: Notificati
         packages.queryIntentServices(Intent(service).setPackage(packageName), 0).firstOrNull()
             ?.serviceInfo?.let { ComponentName(it.packageName, it.name) }
 
-    /** Null when the app does not accept the connection. */
-    private suspend fun <T> connected(component: ComponentName, action: suspend (MediaBrowser) -> T): T? {
+    /** Null when the app does not accept the connection, or does not answer at all. */
+    private suspend fun <T> connected(component: ComponentName, onRefused: () -> Unit = {}, action: suspend (MediaBrowser) -> T): T? {
         val connected = CompletableDeferred<Boolean>()
         val callback = object : MediaBrowser.ConnectionCallback() {
             override fun onConnected() { connected.complete(true) }
-            override fun onConnectionFailed() { connected.complete(false) }
+            override fun onConnectionFailed() {
+                onRefused()
+                connected.complete(false)
+            }
             override fun onConnectionSuspended() { connected.complete(false) }
         }
         val recent = Bundle().apply { putBoolean(MediaBrowserService.BrowserRoot.EXTRA_RECENT, true) }
@@ -131,5 +147,6 @@ class PlayerStarter(private val context: Context, private val access: Notificati
 
     private companion object {
         const val TAG = "PlayerStarter"
+        const val MEDIA3_LIBRARY = "androidx.media3.session.MediaLibraryService"
     }
 }
