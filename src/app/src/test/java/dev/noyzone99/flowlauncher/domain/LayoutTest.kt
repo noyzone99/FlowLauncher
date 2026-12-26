@@ -7,11 +7,12 @@ import dev.noyzone99.flowlauncher.domain.editor.DropTargets
 import dev.noyzone99.flowlauncher.domain.layout.FavoritesLayout
 import dev.noyzone99.flowlauncher.domain.layout.FlowScene
 import dev.noyzone99.flowlauncher.domain.layout.FlowViewport
-import dev.noyzone99.flowlauncher.domain.layout.FolderFanLayout
+import dev.noyzone99.flowlauncher.domain.layout.FolderTriangleLayout
 import dev.noyzone99.flowlauncher.domain.model.AppKey
 import dev.noyzone99.flowlauncher.domain.model.AppShortcut
 import dev.noyzone99.flowlauncher.domain.model.Folder
 import dev.noyzone99.flowlauncher.domain.model.Hand
+import dev.noyzone99.flowlauncher.domain.model.MAX_FAVORITES
 import dev.noyzone99.flowlauncher.domain.widget.ResizeEdge
 import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
 import dev.noyzone99.flowlauncher.domain.widget.WidgetPlacement
@@ -94,23 +95,24 @@ class LayoutTest {
     }
 
     @Test
-    fun folderFanKeepsItemsApartAndOnScreen() {
-        for ((width, height) in displays) for (hand in Hand.entries) for (label in listOf(17f, 26f)) for (count in 1..40) {
-            val origin = Offset(if (hand == Hand.Right) width - 36f else 36f, height - 58f)
-            val fan = FolderFanLayout.compute(count, width, origin, 160f, label, hand)
+    fun folderTriangleHoldsEveryItem() {
+        for ((width, height) in displays) for (hand in Hand.entries) for (label in listOf(17f, 26f)) for (count in 0..MAX_FAVORITES) {
+            val bottom = height - 24f
+            val triangle = FolderTriangleLayout.compute(count, width, 290f, bottom, label, hand)
             val name = "$count on ${width}x$height $hand"
-            assertEquals(name, count, fan.centers(0f).size)
-            val half = fan.itemSize / 2f
-            for (page in 0 until fan.pages) {
-                val centers = fan.centers(page.toFloat())
-                val (shown, hidden) = centers.withIndex().partition { it.index / fan.pageSize == page }
-                for ((i, a) in shown) {
-                    assertTrue(name, a.x - half.width >= -0.1f && a.x + half.width <= width + 0.1f && a.y - half.height >= 160f && a.y + half.height <= height - 24f)
-                    for ((j, b) in shown) if (j > i) {
-                        assertTrue(name, abs(a.x - b.x) >= fan.itemSize.width - 0.1f || abs(a.y - b.y) >= fan.itemSize.height - 0.1f)
-                    }
-                }
-                assertTrue(name, hidden.all { (_, it) -> it.y - half.height >= height || it.x + half.width <= 0f || it.x - half.width >= width })
+            val margin = FolderTriangleLayout.MARGIN - 0.1f
+            assertTrue(name, triangle.bounds.left >= margin && triangle.bounds.right <= width - margin)
+            assertTrue(name, triangle.bounds.top >= 290f && triangle.bounds.bottom <= bottom - margin)
+            assertEquals(name, count, triangle.centers.size)
+            assertApart(triangle.centers.map { Rect(it - Offset(triangle.itemSize.width / 2, triangle.itemSize.height / 2), triangle.itemSize * 0.999f) }, name)
+
+            val (corner, upper, far) = triangle.vertices
+            for (center in triangle.centers) {
+                // The icon corner closest to the long side is still inside it.
+                val x = abs(center.x - corner.x) + triangle.iconSize / 2
+                val y = corner.y - center.y + triangle.itemSize.height / 2
+                assertTrue(name, x / abs(far.x - corner.x) + y / (corner.y - upper.y) < 1f)
+                assertTrue(name, center.y + triangle.itemSize.height / 2 <= corner.y - FolderTriangleLayout.FOOTER + 0.1f)
             }
         }
     }

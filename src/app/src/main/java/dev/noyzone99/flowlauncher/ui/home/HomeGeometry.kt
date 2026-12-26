@@ -6,7 +6,7 @@ import dev.noyzone99.flowlauncher.domain.gesture.GestureCorner
 import dev.noyzone99.flowlauncher.domain.gesture.GestureProfile
 import dev.noyzone99.flowlauncher.domain.layout.FavoritesLayout
 import dev.noyzone99.flowlauncher.domain.layout.FlowViewport
-import dev.noyzone99.flowlauncher.domain.layout.FolderFanLayout
+import dev.noyzone99.flowlauncher.domain.layout.FolderTriangleLayout
 import dev.noyzone99.flowlauncher.domain.model.Hand
 import kotlin.math.abs
 
@@ -33,9 +33,9 @@ class HomeGeometry(
 
     fun favorites(count: Int) = FavoritesLayout.compute(count, width, origin, widgets.bottom + 6f, labelHeight, hand)
 
-    /** The space above the arcs holds the heading and the destination of the moves to the upper level. */
-    fun folderFan(count: Int) =
-        FolderFanLayout.compute(count, width, origin, topInset + 8f + 60f + 76f, labelHeight, hand)
+    /** The space above the triangle holds the editing panel and the destination of the moves to the upper level. */
+    fun folderTriangle(count: Int) =
+        FolderTriangleLayout.compute(count, width, topInset + 12f + 160f + 76f, bottom, labelHeight, hand)
 
     fun viewport(): FlowViewport {
         val icon = (width * 0.128f).coerceIn(42f, 56f)
