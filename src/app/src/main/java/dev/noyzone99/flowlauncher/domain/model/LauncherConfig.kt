@@ -20,19 +20,22 @@ enum class ThemeMode { System, Light, Dark }
 @Serializable
 enum class Accent { Dynamic, Sage, Ocean, Lagoon, Lavender, Orchid, Coral, Amber, Graphite }
 
-/** How the folders of the Home open: a panel with a grid, or a triangle in the corner of the hand. */
+/** How the folders of the Home open: a panel with a grid, or a wedge in the corner of the hand. */
 @Serializable
 enum class FolderView {
     Panel,
 
-    // Name of the view it has replaced, still in the stored configurations.
+    // Name of the first version, still in the stored configurations.
     @SerialName("Fan")
-    Triangle,
+    Wedge,
 }
 
-/** What is behind the Flow and the app list: the color of the theme, or the wallpaper through it. */
+/** Choice of the first version, replaced by an opacity. */
 @Serializable
 enum class Backdrop { Solid, Translucent }
+
+/** Below this the texts over the wallpaper could not be read any more. */
+val BACKDROP_OPACITIES = 0.2f..1f
 
 @Serializable
 data class HomeConfiguration(
@@ -48,12 +51,20 @@ data class LauncherPreferences(
     val accent: Accent = Accent.Dynamic,
     val themedIcons: Boolean = false,
     val folderView: FolderView = FolderView.Panel,
-    val backdrop: Backdrop = Backdrop.Solid,
+    /** Only read, to be translated into [backdropOpacity]. */
+    val backdrop: Backdrop? = null,
+    /** How much the color of the theme covers the wallpaper behind the Flow and the app list. */
+    val backdropOpacity: Float = 1f,
     val alphabetIndex: Boolean = true,
     val keyboardOnSwipe: Boolean = false,
     val haptics: Boolean = true,
     val setupCompleted: Boolean = false,
-)
+) {
+    fun sanitized() = copy(
+        backdrop = null,
+        backdropOpacity = if (backdrop == Backdrop.Translucent) 0.72f else backdropOpacity.coerceIn(BACKDROP_OPACITIES),
+    )
+}
 
 @Serializable
 data class LauncherConfig(
@@ -69,6 +80,8 @@ data class LauncherConfig(
     val recents: List<AppKey> = emptyList(),
     /** Null until the wizard is completed: a device-sized default is used instead. */
     val gestureProfile: GestureProfile? = null,
+    /** Null until they are calibrated. */
+    val arcs: HomeArcs? = null,
     val preferences: LauncherPreferences = LauncherPreferences(),
 ) {
     /** Restores every invariant after reading a configuration from disk. */
@@ -86,6 +99,8 @@ data class LauncherConfig(
         clock = clock.sanitized(),
         recents = recents.distinct().take(MAX_RECENTS),
         gestureProfile = gestureProfile?.takeIf { it.isValid },
+        arcs = arcs?.takeIf { it.isValid },
+        preferences = preferences.sanitized(),
     )
 
     fun withRecent(app: AppKey): LauncherConfig =

@@ -2,9 +2,12 @@ package dev.noyzone99.flowlauncher.domain
 
 import dev.noyzone99.flowlauncher.domain.model.AppKey
 import dev.noyzone99.flowlauncher.domain.model.AppShortcut
+import dev.noyzone99.flowlauncher.domain.model.Backdrop
 import dev.noyzone99.flowlauncher.domain.model.Folder
+import dev.noyzone99.flowlauncher.domain.model.HomeArcs
 import dev.noyzone99.flowlauncher.domain.model.LauncherConfig
 import dev.noyzone99.flowlauncher.domain.model.LauncherNode
+import dev.noyzone99.flowlauncher.domain.model.LauncherPreferences
 import dev.noyzone99.flowlauncher.domain.model.MAX_FAVORITES
 import dev.noyzone99.flowlauncher.domain.model.MAX_FLOW_SIBLINGS
 import dev.noyzone99.flowlauncher.domain.model.NodeTree
@@ -55,7 +58,7 @@ class NodeTreeTest {
             listOf(folder("f", app("x")), app("y")),
             NodeTree.moveOut(roots, listOf("f"), 1, TreeLimits.Flow),
         )
-        val full = listOf(folder("f", app("x"))) + apps(5)
+        val full = listOf(folder("f", app("x"), app("z"))) + apps(5)
         assertNull(NodeTree.moveOut(full, listOf("f"), 0, TreeLimits.Flow))
     }
 
@@ -103,6 +106,32 @@ class NodeTreeTest {
     }
 
     @Test
+    fun lastAppTakesThePlaceOfItsFolder() {
+        val limits = TreeLimits.Home
+        val full = apps(3) + folder("f", app("x")) + (3 until MAX_FAVORITES - 1).map { app("app$it") }
+        val replaced = apps(3) + app("x") + (3 until MAX_FAVORITES - 1).map { app("app$it") }
+        assertTrue(NodeTree.leavesNothing(full, listOf("f"), app("x").key))
+        assertEquals(replaced, NodeTree.extract(full, listOf("f"), app("x").key, limits, null))
+        assertEquals(replaced, NodeTree.moveOut(full, listOf("f"), 0, limits))
+        // Already on the Home: only the folder goes away.
+        assertEquals(listOf(app("x"), app("y")), NodeTree.extract(listOf(app("x"), folder("f", app("x")), app("y")), listOf("f"), app("x").key, limits, null))
+        // An app that is no longer installed does not keep the folder.
+        val hidden = listOf(folder("f", app("gone"), app("x")))
+        assertEquals(listOf(app("x")), NodeTree.extract(hidden, listOf("f"), app("x").key, limits, null) { it != app("gone").app })
+    }
+
+    @Test
+    fun nestedFoldersLeftEmptyGoAway() {
+        val limits = TreeLimits.Home
+        val alone = listOf(app("y"), folder("a", folder("b", app("x"))))
+        assertEquals(listOf(app("y"), app("x")), NodeTree.extract(alone, listOf("a", "b"), app("x").key, limits, null))
+        assertEquals(listOf(app("y"), folder("a", app("x"))), NodeTree.moveOut(alone, listOf("a", "b"), 0, limits))
+        val shared = listOf(folder("a", app("z"), folder("b", app("x"))))
+        assertFalse(NodeTree.leavesNothing(shared, listOf("a", "b"), app("x").key))
+        assertEquals(listOf(folder("a", app("z")), app("x")), NodeTree.extract(shared, listOf("a", "b"), app("x").key, limits, null))
+    }
+
+    @Test
     fun extractingOnAFullHomeSwapsThePlaces() {
         val full = listOf(folder("f", app("x"), app("z"))) + apps(MAX_FAVORITES - 1)
         val limits = TreeLimits.Home
@@ -112,6 +141,16 @@ class NodeTreeTest {
         assertEquals(folder("f", app("app2"), app("z")), swapped.first())
         assertEquals(app("x"), swapped[3])
         assertEquals(MAX_FAVORITES, swapped.size)
+    }
+
+    @Test
+    fun translucentBackdropBecomesAnOpacity() {
+        fun opacity(preferences: LauncherPreferences) = LauncherConfig(preferences = preferences).sanitized().preferences
+        assertEquals(0.72f, opacity(LauncherPreferences(backdrop = Backdrop.Translucent)).backdropOpacity, 0f)
+        assertEquals(1f, opacity(LauncherPreferences(backdrop = Backdrop.Solid)).backdropOpacity, 0f)
+        assertNull(opacity(LauncherPreferences(backdrop = Backdrop.Translucent)).backdrop)
+        assertEquals(0.2f, opacity(LauncherPreferences(backdropOpacity = 0f)).backdropOpacity, 0f)
+        assertNull(LauncherConfig(arcs = HomeArcs(0.9f, 0.4f)).sanitized().arcs)
     }
 
     @Test

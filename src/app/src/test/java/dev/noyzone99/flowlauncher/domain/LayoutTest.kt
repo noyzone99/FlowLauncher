@@ -4,19 +4,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import dev.noyzone99.flowlauncher.domain.editor.DropTargets
+import dev.noyzone99.flowlauncher.domain.layout.FavoritesArea
 import dev.noyzone99.flowlauncher.domain.layout.FavoritesLayout
 import dev.noyzone99.flowlauncher.domain.layout.FlowScene
 import dev.noyzone99.flowlauncher.domain.layout.FlowViewport
-import dev.noyzone99.flowlauncher.domain.layout.FolderTriangleLayout
+import dev.noyzone99.flowlauncher.domain.layout.FolderWedgeLayout
 import dev.noyzone99.flowlauncher.domain.model.AppKey
 import dev.noyzone99.flowlauncher.domain.model.AppShortcut
 import dev.noyzone99.flowlauncher.domain.model.Folder
 import dev.noyzone99.flowlauncher.domain.model.Hand
+import dev.noyzone99.flowlauncher.domain.model.HomeArcs
 import dev.noyzone99.flowlauncher.domain.model.MAX_FAVORITES
 import dev.noyzone99.flowlauncher.domain.widget.ResizeEdge
 import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
 import dev.noyzone99.flowlauncher.domain.widget.WidgetPlacement
-import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -94,29 +95,62 @@ class LayoutTest {
         assertEquals(listOf(1, 0, 2), DropTargets.projectedOrder(3, 0, 1))
     }
 
-    @Test
-    fun folderTriangleHoldsEveryItem() {
-        for ((width, height) in displays) for (hand in Hand.entries) for (label in listOf(17f, 26f)) for (count in 0..MAX_FAVORITES) {
-            val bottom = height - 24f
-            val triangle = FolderTriangleLayout.compute(count, width, 290f, bottom, label, hand)
-            val name = "$count on ${width}x$height $hand"
-            val margin = FolderTriangleLayout.MARGIN - 0.1f
-            assertTrue(name, triangle.bounds.left >= margin && triangle.bounds.right <= width - margin)
-            assertTrue(name, triangle.bounds.top >= 290f && triangle.bounds.bottom <= bottom - margin)
-            assertEquals(name, count, triangle.centers.size)
-            assertApart(triangle.centers.map { Rect(it - Offset(triangle.itemSize.width / 2, triangle.itemSize.height / 2), triangle.itemSize * 0.999f) }, name)
+    private fun area(width: Float, height: Float, label: Float, hand: Hand) =
+        FavoritesArea(width, origin(width, height, hand), height * 0.5f, label, hand)
 
-            assertTrue(name, triangle.centers.all { it in triangle })
-            // Towards the center of the screen, beyond the long side.
-            val beyond = Offset(if (hand == Hand.Right) triangle.bounds.left else triangle.bounds.right, triangle.bounds.top)
-            assertTrue(name, beyond !in triangle)
-            val (corner, upper, far) = triangle.vertices
-            for (center in triangle.centers) {
-                // The icon corner closest to the long side is still inside it.
-                val x = abs(center.x - corner.x) + triangle.iconSize / 2
-                val y = corner.y - center.y + triangle.itemSize.height / 2
-                assertTrue(name, x / abs(far.x - corner.x) + y / (corner.y - upper.y) < 1f)
-                assertTrue(name, center.y + triangle.itemSize.height / 2 <= corner.y - FolderTriangleLayout.FOOTER + 0.1f)
+    private fun origin(width: Float, height: Float, hand: Hand) =
+        Offset(if (hand == Hand.Right) width - 36f else 36f, height - 24f - 34f)
+
+    @Test
+    fun everyArcTheUserCanChooseHoldsAFullHome() {
+        for ((width, height) in displays) for (hand in Hand.entries) for (label in listOf(17f, 26f)) {
+            val area = area(width, height, label, hand)
+            for (outer in listOf(area.outerRange.start, (area.outerRange.start + 1f) / 2, 1f)) {
+                val inner = area.innerRange(outer)!!
+                for (arcs in listOf(HomeArcs(inner.start, outer), HomeArcs(inner.endInclusive, outer))) {
+                    val message = "$arcs on ${width}x$height $hand"
+                    assertTrue(message, arcs.isValid)
+                    val layout = FavoritesLayout.compute(MAX_FAVORITES, width, origin(width, height, hand), height * 0.5f, label, hand, arcs)
+                    val icons = layout.centers.map { Rect(it - Offset(layout.iconSize / 2, layout.itemSize.height / 2), Size(layout.iconSize, layout.itemSize.height)) }
+                    assertApart(icons, message)
+                    assertTrue(message, icons.all { it.left >= 0f && it.right <= width })
+                    assertTrue(message, layout.top >= height * 0.5f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun arcsStayWithinTheDisplayAndInOrder() {
+        val area = area(407f, 890f, 17f, Hand.Right)
+        for (asked in listOf(HomeArcs(0.9f, 0.5f), HomeArcs(0.1f, 3f), HomeArcs(0f, 0f), HomeArcs(2f, 1f))) {
+            val arcs = area.nearest(asked)
+            assertTrue("$asked became $arcs", arcs.isValid && arcs.outer in area.outerRange && arcs.inner in area.innerRange(arcs.outer)!!)
+        }
+        assertEquals(HomeArcs(), area.nearest(HomeArcs()))
+    }
+
+    @Test
+    fun folderWedgeHoldsEveryItem() {
+        for ((width, height) in displays) for (hand in Hand.entries) for (label in listOf(17f, 26f)) {
+            val area = area(width, height, label, hand)
+            val closest = area.nearest(HomeArcs(0.3f, 0.3f))
+            for (arcs in listOf(HomeArcs(), closest, area.nearest(HomeArcs(0.2f, 1f)))) for (count in 0..MAX_FAVORITES) {
+                val bottom = height - 24f
+                val wedge = FolderWedgeLayout.compute(count, width, origin(width, height, hand), 264f, bottom, label, hand, arcs, area.widest)
+                val name = "$count with $arcs on ${width}x$height $hand"
+                val margin = FolderWedgeLayout.MARGIN - 0.1f
+                assertTrue(name, wedge.bounds.left >= margin && wedge.bounds.right <= width - margin)
+                assertTrue(name, wedge.bounds.top >= 263.9f && wedge.bounds.bottom <= bottom - margin)
+                assertEquals(name, count, wedge.centers.size)
+                val icons = wedge.centers.map { Rect(it - Offset(wedge.iconSize / 2, wedge.itemSize.height / 2), Size(wedge.iconSize, wedge.itemSize.height)) }
+                assertApart(icons, name)
+                for (icon in icons) {
+                    assertTrue(name, listOf(icon.topLeft, icon.topRight).all { it in wedge })
+                    assertTrue(name, icon.bottom <= wedge.bounds.bottom - FolderWedgeLayout.STRIP)
+                }
+                // Towards the center of the screen, beyond the long side.
+                assertTrue(name, Offset(if (hand == Hand.Right) wedge.bounds.left else wedge.bounds.right, wedge.bounds.top) !in wedge)
             }
         }
     }
