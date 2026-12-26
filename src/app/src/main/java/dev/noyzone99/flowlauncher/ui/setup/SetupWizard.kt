@@ -108,8 +108,8 @@ private enum class Feedback { None, Accepted, Rejected }
 
 /**
  * Guided calibration. Nothing is stored until the last confirmation, so leaving halfway keeps the
- * previous profile; on the first run skipping completes the setup with the default one. Later every
- * step can keep what it already has, to change only a part.
+ * previous profile; on the first run skipping keeps the default one and goes straight to the choice
+ * of the Home app. Later every step can keep what it already has, to change only a part.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -129,13 +129,16 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
     var opened by remember { mutableStateOf<String?>(null) }
     var arcs by remember { mutableStateOf(config.arcs) }
     var manual by remember { mutableStateOf(false) }
+    // Step where the calibration was skipped, to go back to it from the choice of the Home app.
+    var skippedFrom by remember { mutableStateOf<Int?>(null) }
     val step = steps[position]
 
     fun finish(profile: GestureProfile?) {
+        val skipped = skippedFrom != null
         services.store.update {
             it.copy(
-                gestureProfile = profile,
-                arcs = arcs,
+                gestureProfile = profile.takeUnless { skipped },
+                arcs = arcs.takeUnless { skipped },
                 preferences = it.preferences.copy(hand = hand, setupCompleted = true),
             )
         }
@@ -146,6 +149,11 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
         feedback = Feedback.None
         opened = null
         position = target.coerceIn(steps.indices)
+    }
+
+    fun back() {
+        go(skippedFrom ?: (position - 1))
+        skippedFrom = null
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
@@ -172,12 +180,13 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
                 brief = step == WizardStep.Arcs && manual,
                 progress = (position + 1f) / steps.size,
                 canGoBack = position > 0 || !firstRun,
-                onBack = { if (position > 0) go(position - 1) else onClose() },
-                skipLabel = stringResource(if (firstRun) R.string.skip else R.string.cancel),
+                onBack = { if (position > 0) back() else onClose() },
+                // The choice of the Home app has its own button to say no.
+                skipLabel = if (step == WizardStep.DefaultHome) null else stringResource(if (firstRun) R.string.skip else R.string.cancel),
                 onSkip = {
                     if (firstRun) {
-                        arcs = null
-                        finish(null)
+                        skippedFrom = position
+                        if (steps.last() == WizardStep.DefaultHome) go(steps.lastIndex) else finish(null)
                     } else {
                         onClose()
                     }
@@ -299,12 +308,12 @@ fun SetupWizard(config: LauncherConfig, firstRun: Boolean, onClose: () -> Unit) 
             }
         }
     }
-    BackHandler(position > 0) { go(position - 1) }
+    BackHandler(position > 0) { back() }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun WizardHeader(step: WizardStep, brief: Boolean, progress: Float, canGoBack: Boolean, onBack: () -> Unit, skipLabel: String, onSkip: () -> Unit) {
+private fun WizardHeader(step: WizardStep, brief: Boolean, progress: Float, canGoBack: Boolean, onBack: () -> Unit, skipLabel: String?, onSkip: () -> Unit) {
     val shown by animateFloatAsState(progress, MaterialTheme.motionScheme.slowSpatialSpec(), label = "progress")
     Column(Modifier.statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -314,7 +323,7 @@ private fun WizardHeader(step: WizardStep, brief: Boolean, progress: Float, canG
                 Spacer(Modifier.size(16.dp))
             }
             LinearWavyProgressIndicator({ shown.coerceIn(0f, 1f) }, Modifier.weight(1f).padding(horizontal = 8.dp))
-            TextButton(onSkip) { Text(skipLabel) }
+            if (skipLabel != null) TextButton(onSkip) { Text(skipLabel) } else Spacer(Modifier.size(16.dp))
         }
         // The controls need the room of the instructions.
         if (!brief) AnimatedContent(
