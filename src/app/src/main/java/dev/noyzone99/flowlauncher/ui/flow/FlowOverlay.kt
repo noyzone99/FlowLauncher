@@ -1,6 +1,7 @@
 package dev.noyzone99.flowlauncher.ui.flow
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,22 +36,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -68,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.domain.gesture.FlowHighlight
 import dev.noyzone99.flowlauncher.domain.gesture.FlowState
@@ -82,29 +88,55 @@ import dev.noyzone99.flowlauncher.domain.model.NodeTree
 import dev.noyzone99.flowlauncher.ui.common.ItemLabel
 import dev.noyzone99.flowlauncher.ui.common.NodeIcon
 import dev.noyzone99.flowlauncher.ui.common.label
+import dev.noyzone99.flowlauncher.ui.common.withShadow
+import dev.noyzone99.flowlauncher.ui.theme.LocalPanelShadow
 import dev.noyzone99.flowlauncher.ui.theme.LocalWallpaperPalette
+import kotlin.math.PI
+import kotlin.math.atan2
 
 private val NodeWidth = 74.dp
 
-/** Curves of the Flow. On the Home, where `fold` is zero, the same curves draw the branched seed. */
+/**
+ * Branches of the Flow, thinner towards the apps. On the Home, where `fold` is zero, the same curves
+ * draw the seed. The chosen one is filled from the corner to its app.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FlowGraph(controller: FlowController, modifier: Modifier = Modifier, seedVisible: Boolean = true) {
     val palette = LocalWallpaperPalette.current
     val colors = MaterialTheme.colorScheme
     val path = remember { Path() }
+    val layer = remember { Paint() }
+    val fill = remember { Animatable(0f) }
+    var filled by remember { mutableStateOf<FlowHighlight?>(null) }
+    val highlight by remember { derivedStateOf { controller.state.highlight } }
+    val filling = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    LaunchedEffect(highlight) {
+        fill.snapTo(0f)
+        filled = highlight
+        if (highlight != null) fill.animateTo(1f, filling)
+    }
     Canvas(modifier.fillMaxSize()) {
         val viewport = controller.viewport ?: return@Canvas
         val state = controller.state
         if (!seedVisible && !state.visible) return@Canvas
         val scene = controller.scene?.takeIf { it.nodes.isNotEmpty() } ?: return@Canvas drawSeed(viewport, state, palette.content, colors.primary, path)
         val opened = state.fold
-        val idle = lerp(palette.content, colors.outline, opened)
+        val idle = lerp(palette.content, colors.onSurface, opened)
         val active = lerp(palette.content, colors.primary, opened)
-        for (edge in scene.edges(state.fold, state.child, state.highlight)) {
-            val strong = edge.emphasis != EdgeEmphasis.Idle
-            val width = if (edge.emphasis == EdgeEmphasis.Highlighted) 4.dp else if (strong) 3.5.dp else 2.5.dp
-            val alpha = edge.alpha + (1f - edge.alpha) * (1f - opened)
-            curve(path, edge.curve, if (strong) active else idle, alpha, width)
+        fun width(open: Float) = lerp(2.5f, open, opened).dp
+        val edges = scene.edges(state.fold, state.child, state.highlight)
+        // Together in a layer, or they would look darker where they overlap.
+        val quiet = edges.filter { it.emphasis != EdgeEmphasis.Path }
+        for ((alpha, group) in quiet.groupBy { lerp(1f, lerp(IDLE_ALPHA, DIMMED_ALPHA, it.dimmed), opened) * it.alpha }) {
+            layer.alpha = alpha.coerceIn(0f, 1f)
+            drawContext.canvas.withSaveLayer(size.toRect(), layer) {
+                for (edge in group) branch(path, edge.curve, idle, 1f, width(3.5f), width(1.5f))
+            }
+        }
+        for (edge in edges) if (edge.emphasis == EdgeEmphasis.Path) branch(path, edge.curve, active, edge.alpha, width(3.5f), width(3.5f))
+        for (edge in edges) if (edge.emphasis == EdgeEmphasis.Highlighted && filled == state.highlight) {
+            branch(path, edge.curve, active, edge.alpha, width(5f), width(3f), fill.value)
         }
         // Tips of the seed, replaced by the icons as soon as they unfold.
         val tips = 1f - (opened / 0.3f).coerceIn(0f, 1f)
@@ -114,7 +146,7 @@ fun FlowGraph(controller: FlowController, modifier: Modifier = Modifier, seedVis
                 drawCircle(palette.content, 3.6.dp.toPx(), center, alpha = tips)
             }
         }
-        drawCircle(active, 6.dp.toPx() + 1.dp.toPx() * opened, viewport.origin.toPx(this))
+        drawCircle(active, 6.dp.toPx() + 2.dp.toPx() * opened, viewport.origin.toPx(this))
     }
 }
 
@@ -122,23 +154,42 @@ fun FlowGraph(controller: FlowController, modifier: Modifier = Modifier, seedVis
 private fun DrawScope.drawSeed(viewport: FlowViewport, state: FlowState, idle: Color, active: Color, path: Path) {
     for (offset in FlowScene.seedOffsets(3, viewport.hand)) {
         val end = viewport.origin + offset
-        curve(path, FlowCurve.between(viewport.origin, end), idle, 1f - state.fold, 2.5.dp)
+        branch(path, FlowCurve.between(viewport.origin, end), idle, 1f - state.fold, 2.5.dp, 2.5.dp)
         drawCircle(idle, 3.6.dp.toPx(), end.toPx(this), alpha = 1f - state.fold)
     }
     drawCircle(lerp(idle, active, state.fold), 6.dp.toPx(), viewport.origin.toPx(this))
 }
 
-internal fun DrawScope.curve(path: Path, curve: FlowCurve, color: Color, alpha: Float, width: Dp) {
-    val (start, first, second, end) = curve
+/** Line whose width goes [from] the start [to] the end, drawn up to [part] of its length. */
+private fun DrawScope.branch(path: Path, curve: FlowCurve, color: Color, alpha: Float, from: Dp, to: Dp, part: Float = 1f) {
+    if (part <= 0f) return
+    val left = Array(STEPS + 1) { Offset.Zero }
+    val right = Array(STEPS + 1) { Offset.Zero }
+    for (step in 0..STEPS) {
+        val t = part.coerceAtMost(1f) * step / STEPS
+        val direction = curve.direction(t)
+        val length = direction.getDistance().coerceAtLeast(1e-3f)
+        val normal = Offset(-direction.y, direction.x) / length * (lerp(from.value, to.value, t) / 2f)
+        val point = curve.at(t)
+        left[step] = (point + normal).toPx(this)
+        right[step] = (point - normal).toPx(this)
+    }
     path.rewind()
-    path.moveTo(start.x.dp.toPx(), start.y.dp.toPx())
-    path.cubicTo(
-        first.x.dp.toPx(), first.y.dp.toPx(),
-        second.x.dp.toPx(), second.y.dp.toPx(),
-        end.x.dp.toPx(), end.y.dp.toPx(),
-    )
-    drawPath(path, color, alpha.coerceIn(0f, 1f), Stroke(width.toPx(), cap = StrokeCap.Round))
+    path.moveTo(left[0].x, left[0].y)
+    for (step in 1..STEPS) path.lineTo(left[step].x, left[step].y)
+    // Round tip.
+    val tip = (left[STEPS] + right[STEPS]) / 2f
+    val radius = (left[STEPS] - right[STEPS]).getDistance() / 2f
+    val angle = (left[STEPS] - tip).let { atan2(it.y, it.x) } * 180f / PI.toFloat()
+    path.arcTo(Rect(tip, radius), angle, -180f, false)
+    for (step in STEPS downTo 0) path.lineTo(right[step].x, right[step].y)
+    path.close()
+    drawPath(path, color, alpha.coerceIn(0f, 1f))
 }
+
+private const val STEPS = 24
+private const val IDLE_ALPHA = 0.5f
+private const val DIMMED_ALPHA = 0.2f
 
 internal fun Offset.toPx(density: Density) = this * density.density
 
@@ -157,7 +208,7 @@ fun FlowContent(controller: FlowController, topInset: Dp, title: String, modifie
                 stringResource(R.string.flow_empty),
                 Modifier.align(Alignment.Center).padding(40.dp).graphicsLayer { alpha = controller.state.fold },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.withShadow(LocalPanelShadow.current),
             )
         }
     }
@@ -230,6 +281,7 @@ private fun FlowNode(controller: FlowController, scene: FlowScene, viewport: Flo
             text = name,
             color = lerp(colors.onSurface, colors.primary, focus.coerceIn(0f, 1f)),
             modifier = Modifier.padding(top = 7.dp).requiredWidth(NodeWidth),
+            shadow = LocalPanelShadow.current,
         )
     }
 }
@@ -275,7 +327,7 @@ private fun BoxScope.FlowHeader(controller: FlowController, topInset: Dp, title:
                 Text(
                     text,
                     Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineMediumEmphasized,
+                    style = MaterialTheme.typography.headlineMediumEmphasized.withShadow(LocalPanelShadow.current),
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -289,7 +341,7 @@ private fun BoxScope.FlowHeader(controller: FlowController, topInset: Dp, title:
                     node is Folder -> stringResource(R.string.flow_branch_selected, node.name)
                     else -> ""
                 },
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.withShadow(LocalPanelShadow.current),
                 color = if (armed) colors.primary else colors.onSurfaceVariant,
                 fontWeight = if (armed) FontWeight.SemiBold else null,
                 maxLines = 1,

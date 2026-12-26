@@ -30,7 +30,8 @@ data class ScenePlacement(val center: Offset, val scale: Float, val alpha: Float
 
 enum class EdgeEmphasis { Idle, Path, Highlighted }
 
-data class SceneEdge(val curve: FlowCurve, val emphasis: EdgeEmphasis, val alpha: Float)
+/** [alpha] only tells how much of it is there: how strong it looks is up to who draws it. */
+data class SceneEdge(val curve: FlowCurve, val emphasis: EdgeEmphasis, val alpha: Float, val dimmed: Float = 0f)
 
 data class SceneNode(
     val node: LauncherNode,
@@ -117,20 +118,18 @@ class FlowScene private constructor(
         val half = viewport.nodeHeight / 2f
         val result = mutableListOf<SceneEdge>()
 
-        fun add(start: Offset, end: Offset, emphasis: EdgeEmphasis, alpha: Float) {
-            if (alpha > 0.01f && end.y < start.y - 1f) result += SceneEdge(FlowCurve.between(start, end), emphasis, alpha)
+        fun add(start: Offset, end: Offset, emphasis: EdgeEmphasis, alpha: Float, dimmed: Float = 0f, lift: Float = FlowCurve.ROOT_LIFT) {
+            if (alpha > 0.01f && (end - start).getDistance() > 1f) result += SceneEdge(FlowCurve.between(start, end, lift), emphasis, alpha, dimmed)
         }
 
         fun emphasis(node: SceneNode, otherwise: EdgeEmphasis) =
             if (highlight?.depth == node.depth && highlight.index == node.index) EdgeEmphasis.Highlighted else otherwise
 
-        val rootStart = viewport.origin - Offset(0f, 7f * e)
         for (node in nodes.filter { it.role == SceneNode.Role.Root }) {
             val onPath = node === activeRoot
-            val end = place(node, fold, child).center + Offset(0f, half * e)
-            val idleAlpha = if (activeRoot == null) 0.62f else if (trunk == null) lerpFloat(0.62f, 0.28f, q) else 0.28f
+            val dimmed = if (activeRoot == null || onPath) 0f else if (trunk == null) q else 1f
             val kind = if (onPath) EdgeEmphasis.Path else emphasis(node, EdgeEmphasis.Idle)
-            add(rootStart, end, kind, if (kind == EdgeEmphasis.Idle) idleAlpha else 1f)
+            add(viewport.origin, dock(place(node, fold, child).center, viewport.origin, e), kind, 1f, dimmed)
         }
 
         val root = activeRoot ?: return result
@@ -151,7 +150,7 @@ class FlowScene private constructor(
                 add(rootTop, outgoingBase, EdgeEmphasis.Path, fading)
             }
             for (node in outgoing) {
-                add(outgoingBase, node.center + Offset(0f, half), EdgeEmphasis.Idle, 0.62f * fading)
+                add(outgoingBase, dock(node.center, outgoingBase, 1f), EdgeEmphasis.Idle, fading, lift = LEAF_LIFT)
             }
             // The link of the opened folder straightens into the trunk while the folder moves down.
             val start = lerp(outgoingBase, rootTop, q)
@@ -160,10 +159,22 @@ class FlowScene private constructor(
         val base = branchBase(e, q)
         for (node in nodes.filter { it.role == SceneNode.Role.Leaf }) {
             val kind = emphasis(node, EdgeEmphasis.Idle)
-            val alpha = if (kind == EdgeEmphasis.Highlighted) 1f else 0.62f
-            add(base, place(node, fold, child).center + Offset(0f, half * q), kind, alpha * q)
+            add(base, dock(place(node, fold, child).center, base, q), kind, q, lift = LEAF_LIFT)
         }
         return result
+    }
+
+    /**
+     * Where a line coming [from] a point stops, just before the icon and the label around [center].
+     * The outline is a rounded box, so the end slides along it as the direction changes.
+     */
+    private fun dock(center: Offset, from: Offset, scale: Float): Offset {
+        val direction = from - center
+        if (scale <= 0f || direction.getDistance() < 1f) return center
+        val x = abs(direction.x) / (DOCK_WIDTH * scale)
+        val y = abs(direction.y) / ((viewport.nodeHeight / 2f + 6f) * scale)
+        val distance = (x.pow(4) + y.pow(4)).pow(0.25f)
+        return if (distance <= 1f) from else center + direction / distance
     }
 
     /** Point the deepest level unfolds from. */
@@ -188,6 +199,12 @@ class FlowScene private constructor(
 
     companion object {
         const val TRUNK_SCALE = 0.76f
+
+        /** Half of the widest label, with some room. */
+        private const val DOCK_WIDTH = 41f
+
+        /** The branches of a folder leave from its trunk, which is vertical. */
+        private const val LEAF_LIFT = 0.7f
         private const val SEED_RADIUS = 31f
 
         private val SceneNode.Role.selectable

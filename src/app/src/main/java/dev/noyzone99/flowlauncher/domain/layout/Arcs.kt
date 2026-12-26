@@ -4,20 +4,36 @@ import androidx.compose.ui.geometry.Offset
 import dev.noyzone99.flowlauncher.domain.gesture.toRad
 import dev.noyzone99.flowlauncher.domain.model.Hand
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Cubic Bézier with vertical tangents at both ends, so connections never show an elbow. */
+/** Cubic Bézier that leaves a little more upwards than its end is, then bends to it like a branch. */
 data class FlowCurve(val start: Offset, val control1: Offset, val control2: Offset, val end: Offset) {
+    fun at(t: Float): Offset {
+        val u = 1f - t
+        return start * (u * u * u) + control1 * (3f * u * u * t) + control2 * (3f * u * t * t) + end * (t * t * t)
+    }
+
+    /** Direction at [t], with the length of the derivative. */
+    fun direction(t: Float): Offset {
+        val u = 1f - t
+        return ((control1 - start) * (u * u) + (control2 - control1) * (2f * u * t) + (end - control2) * (t * t)) * 3f
+    }
+
     companion object {
-        fun between(start: Offset, end: Offset): FlowCurve {
-            val dy = end.y - start.y
-            return FlowCurve(
-                start,
-                Offset(start.x, start.y + dy * 0.57f),
-                Offset(end.x, end.y - dy * 0.48f),
-                end,
-            )
+        const val ROOT_LIFT = 0.3f
+
+        /** [lift] goes from 0, a straight line, to 1, a vertical start. */
+        fun between(start: Offset, end: Offset, lift: Float = ROOT_LIFT): FlowCurve {
+            val chord = end - start
+            val angle = atan2(chord.y, chord.x)
+            // Shortest turn from the chord to the vertical.
+            var turn = -PI.toFloat() / 2f - angle
+            if (turn < -PI) turn += 2f * PI.toFloat()
+            val reach = chord.getDistance() * 0.36f
+            fun towards(direction: Float) = Offset(cos(direction), sin(direction)) * reach
+            return FlowCurve(start, start + towards(angle + turn * lift), end - towards(angle - turn * lift * 0.6f), end)
         }
     }
 }
