@@ -1,0 +1,68 @@
+<p align="center">
+  <img src="docs/images/icon.svg" width="112" alt="FlowLauncher icon">
+</p>
+
+<h1 align="center">FlowLauncher</h1>
+
+<p align="center">
+  An Android launcher you can drive with one thumb.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-12%2B-3F6B4F" alt="Android 12+">
+  <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-3F6B4F" alt="Kotlin and Jetpack Compose">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3F6B4F" alt="AGPL-3.0"></a>
+</p>
+
+## Why I'm building it
+
+Phones with a 6 inch screen or bigger are the norm now, and using one with a single hand has become pretty much impossible. You hold it in your right hand, the app you want sits in the top left corner, and you either shuffle the phone around in your palm or give up and use both hands.
+
+FlowLauncher is my answer to that. Your apps don't have to be where your finger can't go: you start a gesture in the bottom corner, where your thumb already rests, and everything opens up around it. One finger is enough for the whole phone.
+
+The other half of the idea is that hands and phones are all different. So the launcher doesn't decide where things go: it asks you to move your thumb a few times and builds the home screen around *your* reach, on *your* device.
+
+## How it works
+
+The heart of it is the **Flow**, a tree of apps that fans out from the corner:
+
+1. Slide outwards from the corner to open it.
+2. Turn your thumb along its arc to move between apps and branches.
+3. Slide outwards again to enter a branch, or back inwards to leave it.
+4. On an app, slide outwards and lift your finger to launch it. Changed your mind? Pull back before lifting and nothing happens.
+
+You can chain all of that in a single touch, or do it one gesture at a time. You never have to reach the icon you're choosing: the movement of your thumb is what selects it, however far up the screen it is drawn.
+
+## What's inside
+
+**Made for your hand**
+- Right or left handed, with everything mirrored accordingly
+- A short guided calibration that learns your gestures and how far your thumb gets
+- A practice mode to try the Flow without opening anything
+
+**The Flow**
+- Up to 6 items per level, with branches inside branches
+- Your 5 most recent apps, shown while the Flow is open
+- A drag and drop editor: drop an app on another one and you have a branch
+
+**The home screen**
+- A single page, no endless swiping
+- Up to 8 favorites on two arcs, where your thumb can get to them
+- Folders, which open as a regular panel or as a wedge in your corner
+- Resizable widgets, both the system ones and two built in: a clock you can restyle and a player for whatever you're listening to
+
+**All your apps**
+- Swipe up for the full list, with the search box at the bottom
+- Alphabetical index on the side of your thumb
+
+**Looks**
+- Material 3, your wallpaper, light and dark themes
+- Colors taken from the wallpaper or picked from a set of accents
+- Themed icons and adjustable background opacity, if you like
+
+## Privacy
+
+FlowLauncher doesn't even ask for the internet permission. No account, no analytics, no ads. Your setup stays on your phone: it is left out of cloud backups and only travels with you on a direct transfer to a new device.
+
+The one sensitive permission is **notification access**, and it's optional. Android requires it to let an app see what is playing and which timers are running, which is what the player and clock widgets need. If you don't grant it, everything else works the same.
+
