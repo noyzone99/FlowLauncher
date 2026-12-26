@@ -21,9 +21,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FastForward
@@ -102,16 +105,22 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.noyzone99.flowlauncher.R
+import dev.noyzone99.flowlauncher.data.AppInfo
 import dev.noyzone99.flowlauncher.domain.widget.ArtworkShape
 import dev.noyzone99.flowlauncher.domain.widget.PlayerBackdrop
 import dev.noyzone99.flowlauncher.domain.widget.PlayerControls
 import dev.noyzone99.flowlauncher.domain.widget.PlayerStyle
 import dev.noyzone99.flowlauncher.domain.widget.TimeLeft
 import dev.noyzone99.flowlauncher.platform.NowPlaying
+import dev.noyzone99.flowlauncher.platform.Players
 import dev.noyzone99.flowlauncher.platform.RepeatMode
 import dev.noyzone99.flowlauncher.platform.Skip
 import dev.noyzone99.flowlauncher.platform.SystemIntents
+import dev.noyzone99.flowlauncher.ui.common.AppIcon
+import dev.noyzone99.flowlauncher.ui.common.IconShape
+import dev.noyzone99.flowlauncher.ui.common.LocalCatalog
 import dev.noyzone99.flowlauncher.ui.common.LocalServices
+import dev.noyzone99.flowlauncher.ui.common.PageDots
 import dev.noyzone99.flowlauncher.ui.theme.LocalWallpaperPalette
 import dev.noyzone99.flowlauncher.ui.theme.rememberArtworkScheme
 import kotlinx.coroutines.delay
@@ -120,13 +129,49 @@ import kotlinx.coroutines.delay
 @Immutable
 private data class PlayerColors(val card: Color, val content: Color, val muted: Color, val button: Color, val onButton: Color)
 
-/** Controls whatever the device is playing. What is shown depends on the size of the widget. */
+/** Controls whatever the device is playing, with a single card or one for each app. */
 @Composable
 fun PlayerWidget(style: PlayerStyle, interactive: Boolean, modifier: Modifier = Modifier) {
+    val players by LocalServices.current.nowPlaying.players.collectAsStateWithLifecycle()
+    when {
+        !style.separate -> PlayerCard(players.current, style, interactive, modifier)
+        players.apps.size < 2 -> PlayerCard(players.apps.firstOrNull(), style, interactive, modifier, badge = true)
+        else -> PlayerPager(players, style, interactive, modifier)
+    }
+}
+
+/** Cards that scroll sideways, like the ones of the system. Whoever starts playing comes into view. */
+@Composable
+private fun PlayerPager(players: Players, style: PlayerStyle, interactive: Boolean, modifier: Modifier) {
+    val apps = players.apps
+    val playing = players.current?.takeIf { it.playing }?.packageName
+    val pager = rememberPagerState(apps.indexOfFirst { it.packageName == playing }.coerceAtLeast(0)) { apps.size }
+    LaunchedEffect(playing) {
+        val page = apps.indexOfFirst { it.packageName == playing }
+        if (page >= 0) pager.animateScrollToPage(page)
+    }
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.weight(1f).clip(RoundedCornerShape(28.dp)),
+            pageSpacing = 8.dp,
+            key = { apps[it].packageName },
+            userScrollEnabled = interactive,
+        ) { page -> PlayerCard(apps[page], style, interactive, badge = true) }
+        PageDots(apps.size, { pager.currentPage + pager.currentPageOffsetFraction }, LocalWallpaperPalette.current.content, Modifier.align(Alignment.CenterHorizontally))
+    }
+}
+
+/** What is shown depends on the size of the card. The [badge] tells which app it belongs to. */
+@Composable
+private fun PlayerCard(media: NowPlaying?, style: PlayerStyle, interactive: Boolean, modifier: Modifier = Modifier, badge: Boolean = false) {
     val services = LocalServices.current
     val context = LocalContext.current
     val granted by services.notifications.granted.collectAsStateWithLifecycle()
-    val media by services.nowPlaying.state.collectAsStateWithLifecycle()
+    val catalog = LocalCatalog.current
+    val app = remember(catalog, media?.packageName, badge) {
+        if (badge) catalog.apps.firstOrNull { it.key.packageName == media?.packageName } else null
+    }
     val art = media?.art
     val overArt = style.backdrop == PlayerBackdrop.Artwork && art != null
     val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -136,9 +181,8 @@ fun PlayerWidget(style: PlayerStyle, interactive: Boolean, modifier: Modifier = 
 
     Box(modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)).background(card)) {
         if (overArt) ArtBackdrop(art, card)
-        val current = media
-        val open = if (interactive && current != null) {
-            Modifier.clickable(onClickLabel = stringResource(R.string.open_app_named, current.app)) { current.remote.open(context) }
+        val open = if (interactive && media != null) {
+            Modifier.clickable(onClickLabel = stringResource(R.string.open_app_named, media.app)) { media.remote.open(context) }
         } else {
             Modifier
         }
@@ -147,12 +191,12 @@ fun PlayerWidget(style: PlayerStyle, interactive: Boolean, modifier: Modifier = 
                 !granted -> PlayerMessage(colors, maxWidth, maxHeight, stringResource(R.string.player_access), stringResource(R.string.allow)) {
                     SystemIntents.start(context, services.notifications.settings)
                 }
-                current == null -> PlayerMessage(colors, maxWidth, maxHeight, stringResource(R.string.player_idle), stringResource(R.string.player_play)) {
+                media == null -> PlayerMessage(colors, maxWidth, maxHeight, stringResource(R.string.player_idle), stringResource(R.string.player_play)) {
                     services.nowPlaying.resume()
                 }
-                maxHeight < 112.dp -> MiniPlayer(current, style, colors, maxWidth)
-                maxHeight >= 300.dp || maxWidth < 220.dp && maxHeight >= 220.dp -> TallPlayer(current, style, colors, maxWidth)
-                else -> CardPlayer(current, style, colors, maxWidth, dense = maxHeight < 200.dp)
+                maxHeight < 112.dp -> MiniPlayer(media, app, style, colors, maxWidth)
+                maxHeight >= 300.dp || maxWidth < 220.dp && maxHeight >= 220.dp -> TallPlayer(media, app, style, colors, maxWidth)
+                else -> CardPlayer(media, app, style, colors, maxWidth, dense = maxHeight < 200.dp)
             }
         }
     }
@@ -198,7 +242,7 @@ private fun BoxScope.ArtBackdrop(art: Bitmap, scrim: Color) {
 
 /** One line: cover, title and the essential controls, with the progress along the lower edge. */
 @Composable
-private fun MiniPlayer(media: NowPlaying, style: PlayerStyle, colors: PlayerColors, width: Dp) {
+private fun MiniPlayer(media: NowPlaying, app: AppInfo?, style: PlayerStyle, colors: PlayerColors, width: Dp) {
     val position by rememberPosition(media)
     val texts = width >= 230.dp
     Row(
@@ -215,7 +259,7 @@ private fun MiniPlayer(media: NowPlaying, style: PlayerStyle, colors: PlayerColo
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Artwork(media, style.shape, colors, Modifier.fillMaxHeight().widthIn(max = 64.dp).aspectRatio(1f, matchHeightConstraintsFirst = true))
+        Artwork(media, app, style.shape, colors, Modifier.fillMaxHeight().widthIn(max = 64.dp).aspectRatio(1f, matchHeightConstraintsFirst = true))
         if (texts) Titles(media, colors, Modifier.weight(1f))
         // The extras would leave no room to the title.
         Controls(media, colors, PlayerControls.fit((if (texts) width / 2 else width - 84.dp).value, 48f, 44f, media.previous != null, media.next != null, 0), 48.dp, 44.dp)
@@ -224,11 +268,11 @@ private fun MiniPlayer(media: NowPlaying, style: PlayerStyle, colors: PlayerColo
 
 /** Cover beside the title, then progress and controls. */
 @Composable
-private fun CardPlayer(media: NowPlaying, style: PlayerStyle, colors: PlayerColors, width: Dp, dense: Boolean) {
+private fun CardPlayer(media: NowPlaying, app: AppInfo?, style: PlayerStyle, colors: PlayerColors, width: Dp, dense: Boolean) {
     val wide = width >= 220.dp
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = if (dense) 10.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(if (dense) 1.dp else 6.dp)) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Artwork(media, style.shape, colors, Modifier.fillMaxHeight().widthIn(max = width * 0.4f).aspectRatio(1f, matchHeightConstraintsFirst = true))
+            Artwork(media, app, style.shape, colors, Modifier.fillMaxHeight().widthIn(max = width * 0.4f).aspectRatio(1f, matchHeightConstraintsFirst = true))
             Titles(media, colors, Modifier.weight(1f))
         }
         if (wide) Progress(media, style, colors, if (dense) 26.dp else 32.dp)
@@ -238,7 +282,7 @@ private fun CardPlayer(media: NowPlaying, style: PlayerStyle, colors: PlayerColo
 
 /** The cover takes all the room left by the controls. */
 @Composable
-private fun TallPlayer(media: NowPlaying, style: PlayerStyle, colors: PlayerColors, width: Dp) {
+private fun TallPlayer(media: NowPlaying, app: AppInfo?, style: PlayerStyle, colors: PlayerColors, width: Dp) {
     val wide = width >= 220.dp
     Column(
         Modifier.fillMaxSize().padding(14.dp),
@@ -246,7 +290,7 @@ private fun TallPlayer(media: NowPlaying, style: PlayerStyle, colors: PlayerColo
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Artwork(media, style.shape, colors, Modifier.aspectRatio(1f))
+            Artwork(media, app, style.shape, colors, Modifier.aspectRatio(1f))
         }
         Titles(media, colors, Modifier.fillMaxWidth(), centered = true)
         if (wide) Progress(media, style, colors, 32.dp)
@@ -264,14 +308,22 @@ private fun ArtworkShape.shape(): Shape = when (this) {
 }
 
 @Composable
-private fun Artwork(media: NowPlaying, shape: ArtworkShape, colors: PlayerColors, modifier: Modifier) {
-    Crossfade(media.art, modifier.clip(shape.shape()), label = "artwork") { art ->
-        if (art == null) {
-            Box(Modifier.fillMaxSize().background(colors.button), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.MusicNote, null, Modifier.fillMaxSize(0.5f), tint = colors.onButton)
+private fun Artwork(media: NowPlaying, app: AppInfo?, shape: ArtworkShape, colors: PlayerColors, modifier: Modifier) {
+    BoxWithConstraints(modifier) {
+        val badge = (maxWidth * 0.34f).coerceIn(18.dp, 34.dp)
+        Crossfade(media.art, Modifier.fillMaxSize().clip(shape.shape()), label = "artwork") { art ->
+            if (art == null) {
+                Box(Modifier.fillMaxSize().background(colors.button), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.MusicNote, null, Modifier.fillMaxSize(0.5f), tint = colors.onButton)
+                }
+            } else {
+                Image(remember(art) { BitmapPainter(art.asImageBitmap()) }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
-        } else {
-            Image(remember(art) { BitmapPainter(art.asImageBitmap()) }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        if (app != null) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).offset(5.dp, 5.dp).background(colors.card, IconShape).padding(2.dp),
+            ) { AppIcon(app, badge) }
         }
     }
 }

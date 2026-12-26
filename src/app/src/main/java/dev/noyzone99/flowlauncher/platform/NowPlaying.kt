@@ -76,6 +76,9 @@ data class NowPlaying(
     }
 }
 
+/** [current] is the one to show alone. [apps] has one element for each app, in the order they appeared. */
+data class Players(val current: NowPlaying? = null, val apps: List<NowPlaying> = emptyList())
+
 /** Sends the commands to the app through its own media session. */
 class PlayerRemote(private val controller: MediaControllerCompat) {
     private val transport get() = controller.transportControls
@@ -108,9 +111,9 @@ class NowPlayingMonitor(private val context: Context, scope: CoroutineScope, pri
     private val manager = context.getSystemService(MediaSessionManager::class.java)
     private val icons = mutableMapOf<String, ImageBitmap?>()
 
-    val state: StateFlow<NowPlaying?> = access.granted
-        .flatMapLatest { granted -> if (granted) sessions() else flowOf(null) }
-        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+    val players: StateFlow<Players> = access.granted
+        .flatMapLatest { granted -> if (granted) sessions() else flowOf(Players()) }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Players())
 
     /** Asks the last player to start again, as a headset button would. */
     fun resume() {
@@ -161,9 +164,11 @@ class NowPlayingMonitor(private val context: Context, scope: CoroutineScope, pri
         fun release() = controller.unregisterCallback(this)
     }
 
-    private fun sessions(): Flow<NowPlaying?> = callbackFlow {
+    private fun sessions(): Flow<Players> = callbackFlow {
         val tracked = LinkedHashMap<MediaSession.Token, Tracked>()
         var current: MediaSession.Token? = null
+        // The system puts the last used first: here nobody changes place while the user scrolls.
+        val order = mutableListOf<String>()
 
         fun publish() {
             // Whoever is playing, then the one shown until now, then the most recent according to the system.
@@ -171,7 +176,12 @@ class NowPlayingMonitor(private val context: Context, scope: CoroutineScope, pri
                 ?: tracked.entries.firstOrNull { it.key == current && it.value.shown }
                 ?: tracked.entries.firstOrNull { it.value.shown }
             current = chosen?.key
-            trySend(chosen?.value?.let(::describe))
+            val byApp = tracked.values.filter { it.shown }.groupBy { it.controller.packageName }
+                .mapValues { (_, sessions) -> sessions.firstOrNull { it === chosen?.value } ?: sessions.firstOrNull { it.playing } ?: sessions.first() }
+            order.retainAll(byApp.keys)
+            order += byApp.keys - order.toSet()
+            val apps = order.map { describe(byApp.getValue(it)) }
+            trySend(Players(apps.firstOrNull { it.packageName == chosen?.value?.controller?.packageName }, apps))
         }
 
         fun load(target: Tracked, uri: Uri) {
@@ -208,7 +218,7 @@ class NowPlayingMonitor(private val context: Context, scope: CoroutineScope, pri
             update(manager.getActiveSessions(access.listener))
         } catch (_: SecurityException) {
             // The permission was withdrawn meanwhile.
-            trySend(null)
+            trySend(Players())
         }
         awaitClose {
             manager.removeOnActiveSessionsChangedListener(listener)
