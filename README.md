@@ -82,8 +82,6 @@ This is everything the app asks for, and why:
 - **Notification access**, optional and off until you turn it on: for the player and clock widgets. More on it below.
 - **Expand the status bar** (`EXPAND_STATUS_BAR`): to open the notifications with a swipe down on the home screen.
 - **Alarms** (`SET_ALARM`): to open your alarms from the clock widget. It doesn't create or change any.
-- **Vibration** (`VIBRATE`): for the light buzz on selections, which you can turn off in the settings.
-
 You may also spot a `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` in the APK. The AndroidX libraries add it, it's private to the app and gives access to nothing.
 
 And no permission is needed for this, but it's worth saying: like any launcher, FlowLauncher sees which apps you have installed.
