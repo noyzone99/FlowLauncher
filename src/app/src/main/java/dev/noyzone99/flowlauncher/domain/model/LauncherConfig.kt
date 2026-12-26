@@ -57,6 +57,8 @@ data class LauncherPreferences(
     val backdropOpacity: Float = 1f,
     val alphabetIndex: Boolean = true,
     val keyboardOnSwipe: Boolean = false,
+    /** A swipe down on the Home opens the notifications. */
+    val swipeDownShade: Boolean = true,
     val haptics: Boolean = true,
     val setupCompleted: Boolean = false,
 ) {

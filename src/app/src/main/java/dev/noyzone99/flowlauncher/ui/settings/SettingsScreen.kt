@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.SwipeDown
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.WavingHand
@@ -188,6 +189,9 @@ fun SettingsScreen(
                     resources.getString(if (config.gestureProfile == null && config.arcs == null) R.string.calibration_default else R.string.calibration_personal),
                     onWizard,
                 )
+                switch(Icons.Rounded.SwipeDown, resources.getString(R.string.settings_shade), resources.getString(R.string.settings_shade_text), preferences.swipeDownShade) { value ->
+                    change { it.copy(swipeDownShade = value) }
+                }
             }
             SettingsGroup(stringResource(R.string.all_apps)) {
                 switch(Icons.Rounded.SortByAlpha, resources.getString(R.string.settings_index), resources.getString(R.string.settings_index_text), preferences.alphabetIndex) { value ->

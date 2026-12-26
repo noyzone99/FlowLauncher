@@ -222,6 +222,8 @@
     <string name="settings_calibration">Calibrazione gesture</string>
     <string name="calibration_default">Gesture e posizione delle app predefinite. Adattale al tuo pollice</string>
     <string name="calibration_personal">Gesture e posizione delle app adattate al tuo pollice</string>
+    <string name="settings_shade">Apri le notifiche</string>
+    <string name="settings_shade_text">Con uno slide verso il basso sulla Home</string>
     <string name="settings_index">Indice alfabetico</string>
     <string name="settings_index_text">Lettere sul lato del pollice</string>
     <string name="settings_keyboard">Mostra tastiera</string>

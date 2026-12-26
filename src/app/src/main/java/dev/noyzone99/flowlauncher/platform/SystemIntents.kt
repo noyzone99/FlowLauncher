@@ -1,7 +1,9 @@
 package dev.noyzone99.flowlauncher.platform
 
+import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.PendingIntent
+import android.app.StatusBarManager
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -35,6 +37,19 @@ object SystemIntents {
         context.getSystemService(RoleManager::class.java)
             .takeIf { it.isRoleAvailable(RoleManager.ROLE_HOME) }
             ?.createRequestRoleIntent(RoleManager.ROLE_HOME)
+
+    /**
+     * The permission to open the notifications is public, but the method is not in the SDK. Where it
+     * is missing nothing happens.
+     */
+    @SuppressLint("PrivateApi")
+    fun expandNotifications(context: Context) {
+        try {
+            StatusBarManager::class.java.getMethod("expandNotificationsPanel")
+                .invoke(context.getSystemService(StatusBarManager::class.java))
+        } catch (_: ReflectiveOperationException) {
+        }
+    }
 
     /** Lets an intent prepared by another app open its screen while the launcher is in front. */
     fun foregroundLaunch(): Bundle? {

@@ -111,6 +111,9 @@ class CalibrationTest {
         assertEquals(HomeIntent.Drawer, classify(Offset(206f, 840f), Offset(0f, -30f)))
         assertEquals(HomeIntent.Drawer, classify(Offset(206f, 640f), Offset(0f, -30f)))
         assertEquals(HomeIntent.Drawer, classify(corner.point(60f, -2f), Offset(0f, -30f), flow = false))
+        assertEquals(HomeIntent.Shade, classify(Offset(206f, 340f), Offset(5f, 30f)))
+        assertEquals(HomeIntent.Shade, classify(corner.point(200f, -45f), Offset(0f, 60f)))
+        assertEquals(HomeIntent.None, classify(Offset(206f, 340f), Offset(30f, 30f)))
         assertEquals(HomeIntent.None, classify(Offset(206f, 640f), Offset(40f, 0f)))
         assertEquals(HomeIntent.Undecided, classify(Offset(206f, 640f), Offset(0f, -4f)))
     }

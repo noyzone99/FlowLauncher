@@ -343,7 +343,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         val zones = remember(geometry, config.widgets) {
             object : HomeZones {
                 val cells = WidgetCells.of(geometry.widgets.width, geometry.widgets.height, Density(1f))
-                val hosted = config.widgets.filter { it.builtIn != BuiltInWidget.Clock }.map { cells.bounds(it).translate(geometry.widgets.topLeft) }
+                val hosted = config.widgets.filter { it.builtIn == null }.map { cells.bounds(it).translate(geometry.widgets.topLeft) }
                 override fun ownedByWidget(point: Offset) = hosted.any { point in it }
                 override fun reservedToDrawer(point: Offset) = geometry.inDrawerZone(point)
             }
@@ -353,7 +353,13 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         Box(
             Modifier
                 .fillMaxSize()
-                .launcherGestures(flow, drawer, zones, enabled = mode == HomeMode.Normal && !folderOpen && !drawer.visible && menuAt == null)
+                .launcherGestures(
+                    flow = flow,
+                    drawer = drawer,
+                    zones = zones,
+                    enabled = mode == HomeMode.Normal && !folderOpen && !drawer.visible && menuAt == null,
+                    onSwipeDown = if (preferences.swipeDownShade) ({ SystemIntents.expandNotifications(context) }) else null,
+                )
                 // While editing the whole allowance goes to the handles of the widgets.
                 .then(if (mode == HomeMode.Normal) Modifier.dominantEdgeExclusion(preferences.hand, geometry.bottom) else Modifier),
         ) {

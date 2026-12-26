@@ -32,11 +32,19 @@ interface HomeZones {
 /**
  * Single recognizer of Home and Flow. It observes touches before the elements below, which keep
  * working until the movement proves to be a gesture of the launcher; then they are cancelled.
+ * Without [onSwipeDown] a downward movement is left to the elements.
  */
 @Composable
-fun Modifier.launcherGestures(flow: FlowController, drawer: DrawerState?, zones: HomeZones?, enabled: Boolean): Modifier {
+fun Modifier.launcherGestures(
+    flow: FlowController,
+    drawer: DrawerState?,
+    zones: HomeZones?,
+    enabled: Boolean,
+    onSwipeDown: (() -> Unit)? = null,
+): Modifier {
     val isEnabled by rememberUpdatedState(enabled)
     val currentZones by rememberUpdatedState(zones)
+    val swipeDown by rememberUpdatedState(onSwipeDown)
     return pointerInput(flow, drawer) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -87,6 +95,18 @@ fun Modifier.launcherGestures(flow: FlowController, drawer: DrawerState?, zones:
                         if (flow.down(start, down.uptimeMillis, FlowTarget.Surface)) {
                             flow.move(current)
                             followFlow(flow, down.id)
+                        }
+                        return@awaitEachGesture
+                    }
+                    HomeIntent.Shade -> {
+                        val open = swipeDown ?: return@awaitEachGesture
+                        change.consume()
+                        open()
+                        // The rest of the movement must not reach the elements.
+                        while (true) {
+                            val rest = awaitChange(down.id) ?: break
+                            rest.consume()
+                            if (!rest.pressed) break
                         }
                         return@awaitEachGesture
                     }

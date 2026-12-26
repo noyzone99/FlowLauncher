@@ -233,6 +233,8 @@
     <string name="settings_calibration">Gesture calibration</string>
     <string name="calibration_default">Default gestures and position of the apps. Adapt them to your thumb</string>
     <string name="calibration_personal">Gestures and position of the apps adapted to your thumb</string>
+    <string name="settings_shade">Open notifications</string>
+    <string name="settings_shade_text">When swiping down on the Home screen</string>
     <string name="settings_index">Alphabetical index</string>
     <string name="settings_index_text">Letters on the side of your thumb</string>
     <string name="settings_keyboard">Show keyboard</string>
