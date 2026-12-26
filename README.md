@@ -14,6 +14,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3F6B4F" alt="AGPL-3.0"></a>
 </p>
 
+<p align="center">
+  <img src="docs/images/screenshots/home.png" width="200" alt="Home screen with the clock and the favorites on two arcs">
+  <img src="docs/images/screenshots/flow.png" width="200" alt="Flow open from the bottom right corner">
+  <img src="docs/images/screenshots/branch.png" width="200" alt="A branch of the Flow with its apps">
+  <img src="docs/images/screenshots/drawer.png" width="200" alt="App list with search at the bottom and the alphabetical index">
+</p>
+
+<p align="center"><sub>Home, Flow, a branch and the app list, on the Android emulator.</sub></p>
+
 ## Why I'm building it
 
 Phones with a 6 inch screen or bigger are the norm now, and using one with a single hand has become pretty much impossible. You hold it in your right hand, the app you want sits in the top left corner, and you either shuffle the phone around in your palm or give up and use both hands.
