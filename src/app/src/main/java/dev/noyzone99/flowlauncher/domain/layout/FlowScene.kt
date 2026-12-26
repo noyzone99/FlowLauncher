@@ -33,6 +33,9 @@ enum class EdgeEmphasis { Idle, Path, Highlighted }
 /** [alpha] only tells how much of it is there: how strong it looks is up to who draws it. */
 data class SceneEdge(val curve: FlowCurve, val emphasis: EdgeEmphasis, val alpha: Float, val dimmed: Float = 0f)
 
+/** Point above an open folder where its branches start, like the origin for the first level. */
+data class SceneHub(val center: Offset, val alpha: Float)
+
 data class SceneNode(
     val node: LauncherNode,
     /** Level of the element and its position among siblings; together they match [FlowHighlight]. */
@@ -137,18 +140,12 @@ class FlowScene private constructor(
         val outgoing = nodes.filter { it.role == SceneNode.Role.Outgoing }
         val fading = (1f - q * 1.6f).coerceIn(0f, 1f)
 
-        if (trunk == null) {
-            add(rootTop, branchBase(e, q), EdgeEmphasis.Path, q)
-        } else {
+        if (trunk != null) {
             val trunkPlace = place(trunk, fold, child)
             val trunkBottom = trunkPlace.center + Offset(0f, half * trunkPlace.scale)
             val previous = nodes.firstOrNull { it.role == SceneNode.Role.OutgoingTrunk }
-            val outgoingBase = previous?.let { it.center - Offset(0f, half * TRUNK_SCALE) } ?: junction!!
-            if (previous != null) {
-                add(rootTop, previous.center + Offset(0f, half * TRUNK_SCALE), EdgeEmphasis.Path, fading)
-            } else {
-                add(rootTop, outgoingBase, EdgeEmphasis.Path, fading)
-            }
+            val outgoingBase = outgoingBase()
+            if (previous != null) add(rootTop, previous.center + Offset(0f, half * TRUNK_SCALE), EdgeEmphasis.Path, fading)
             for (node in outgoing) {
                 add(outgoingBase, dock(node.center, outgoingBase, 1f), EdgeEmphasis.Idle, fading, lift = LEAF_LIFT)
             }
@@ -177,12 +174,26 @@ class FlowScene private constructor(
         return if (distance <= 1f) from else center + direction / distance
     }
 
+    /** The hub of the deepest level, and the one of the level that it replaces. */
+    fun hubs(fold: Float, child: Float): List<SceneHub> {
+        if (activeRoot == null) return emptyList()
+        val e = easeRoot(fold)
+        val q = easeChild(child)
+        val current = SceneHub(branchBase(e, q), q * e)
+        return if (trunk == null) listOf(current) else listOf(SceneHub(outgoingBase(), (1f - q * 1.6f).coerceIn(0f, 1f) * e), current)
+    }
+
+    private fun outgoingBase(): Offset =
+        nodes.firstOrNull { it.role == SceneNode.Role.OutgoingTrunk }?.let { above(it.center, TRUNK_SCALE) } ?: junction!!
+
+    private fun above(center: Offset, scale: Float) = center - Offset(0f, viewport.nodeHeight * (scale / 2f + HUB_GAP))
+
     /** Point the deepest level unfolds from. */
     private fun branchBase(e: Float, q: Float): Offset {
         val root = activeRoot ?: return viewport.origin
         trunk?.let {
             val center = lerp(trunkFrom!!, it.center, q)
-            return center - Offset(0f, viewport.nodeHeight / 2f * lerpFloat(1f, TRUNK_SCALE, q))
+            return above(center, lerpFloat(1f, TRUNK_SCALE, q))
         }
         return lerp(root.center - Offset(0f, 24f * e), junction!!, q)
     }
@@ -203,8 +214,11 @@ class FlowScene private constructor(
         /** Half of the widest label, with some room. */
         private const val DOCK_WIDTH = 41f
 
-        /** The branches of a folder leave from its trunk, which is vertical. */
-        private const val LEAF_LIFT = 0.7f
+        /** The branches of a folder go further up than the ones of the first level. */
+        private const val LEAF_LIFT = 0.45f
+
+        /** Distance of a hub from its folder, as a part of the height of an element. */
+        private const val HUB_GAP = 0.15f
         private const val SEED_RADIUS = 31f
 
         private val SceneNode.Role.selectable
@@ -243,7 +257,7 @@ class FlowScene private constructor(
 
             val rootTop = rootCenters.minOf { it.y }
             val trunkCenter = Offset(activeRoot.center.x, rootTop - viewport.nodeHeight * 1.12f)
-            val junction = Offset(activeRoot.center.x, rootTop - viewport.nodeHeight * 0.65f)
+            val junction = Offset(activeRoot.center.x, rootTop - viewport.nodeHeight * (0.5f + HUB_GAP))
 
             fun level(folder: Folder, depth: Int, role: SceneNode.Role): List<SceneNode> {
                 val first = viewport.top + viewport.nodeHeight / 2f

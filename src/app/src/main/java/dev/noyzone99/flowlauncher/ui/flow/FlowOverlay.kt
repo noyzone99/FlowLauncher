@@ -138,6 +138,10 @@ fun FlowGraph(controller: FlowController, modifier: Modifier = Modifier, seedVis
         for (edge in edges) if (edge.emphasis == EdgeEmphasis.Highlighted && filled == state.highlight) {
             branch(path, edge.curve, active, edge.alpha, width(5f), width(3f), fill.value)
         }
+        // It covers the ends of the lines, whatever their width is.
+        for (hub in scene.hubs(state.fold, state.child)) if (hub.alpha > 0f) {
+            drawCircle(active, HubRadius.toPx() * hub.alpha, hub.center.toPx(this), alpha = hub.alpha)
+        }
         // Tips of the seed, replaced by the icons as soon as they unfold.
         val tips = 1f - (opened / 0.3f).coerceIn(0f, 1f)
         if (tips > 0f) {
@@ -187,6 +191,7 @@ private fun DrawScope.branch(path: Path, curve: FlowCurve, color: Color, alpha: 
     drawPath(path, color, alpha.coerceIn(0f, 1f))
 }
 
+private val HubRadius = 5.5.dp
 private const val STEPS = 24
 private const val IDLE_ALPHA = 0.5f
 private const val DIMMED_ALPHA = 0.2f
