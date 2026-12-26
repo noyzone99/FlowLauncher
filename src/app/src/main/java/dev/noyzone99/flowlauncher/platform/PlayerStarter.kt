@@ -25,8 +25,16 @@ class PlayerStarter(private val context: Context, private val access: Notificati
     fun candidates(): Set<String> = packages.queryIntentServices(service, 0)
         .filter { it.serviceInfo.exported && it.serviceInfo.packageName != context.packageName }
         .map { it.serviceInfo.packageName }
-        .filter { packages.getLaunchIntentForPackage(it) != null }
+        .filter(::installed)
         .toSet()
+
+    fun installed(packageName: String) = packages.getLaunchIntentForPackage(packageName) != null
+
+    /**
+     * To save battery some devices (Motorola) keep the closed apps that are rarely used from being
+     * started by the others, and hide their services too. It ends when the user opens them.
+     */
+    fun hidden(packageName: String) = browserOf(packageName) == null
 
     /**
      * Media3 tells only the system that an app can start again, and the others get its library. The
@@ -42,7 +50,7 @@ class PlayerStarter(private val context: Context, private val access: Notificati
      * when they are closed, so for the others the answer stays open.
      */
     suspend fun ask(packageName: String): Resumption {
-        val component = browserOf(packageName) ?: return Resumption.No
+        val component = browserOf(packageName) ?: return Resumption.Unknown
         val running = sessionOf(packageName)?.hasTrack == true
         var refused = false
         val answer = if (resumesByDeclaration(packageName)) Resumption.Yes else connected(component, { refused = true }) { browser ->
@@ -76,6 +84,20 @@ class PlayerStarter(private val context: Context, private val access: Notificati
 
     fun open(packageName: String) {
         packages.getLaunchIntentForPackage(packageName)?.let { SystemIntents.start(context, it) }
+    }
+
+    /** For the apps that nobody else can start: the music begins as soon as the last track is back. */
+    suspend fun openAndPlay(packageName: String) {
+        open(packageName)
+        val session = withTimeoutOrNull(RESTORING_MILLIS) {
+            var ready = sessionOf(packageName)
+            while (ready?.hasTrack != true) {
+                delay(200)
+                ready = sessionOf(packageName)
+            }
+            ready
+        }
+        session?.transportControls?.play()
     }
 
     /** The app may still have an idle session. */

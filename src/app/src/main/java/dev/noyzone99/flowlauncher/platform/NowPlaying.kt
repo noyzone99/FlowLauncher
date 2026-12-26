@@ -186,9 +186,11 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
                 val started = starter.start(packageName, history.resumption(packageName)) { patience ->
                     withTimeoutOrNull(patience) { players.first { it?.apps?.any { app -> app.packageName == packageName && app.playing } == true } } != null
                 }
+                if (started) return@launch
                 // An app that wants to be opened first, unless the user has gone elsewhere.
-                if (!started) history.mark(packageName, Resumption.No)
-                if (!started && inFront) starter.open(packageName)
+                val hidden = starter.hidden(packageName)
+                if (!hidden) history.mark(packageName, Resumption.No)
+                if (inFront) if (hidden) starter.openAndPlay(packageName) else starter.open(packageName)
             } finally {
                 if (requested.value == packageName) requested.value = null
             }
@@ -261,9 +263,17 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
         // The system puts the last used first: here nobody changes place while the user scrolls.
         val order = mutableListOf<String>()
         history.load()
-        val candidates = withContext(Dispatchers.IO) { starter.candidates() }
+        // The ones already heard may be hidden at the moment.
+        val candidates = withContext(Dispatchers.IO) {
+            starter.candidates() + history.tracks.map { it.packageName }.filter(starter::installed)
+        }.toMutableSet()
+        val hidden = mutableSetOf<String>()
         fun hasTrack(name: String) = tracked.values.any { it.controller.packageName == name && it.shown }
-        fun canRest(name: String) = name in candidates && (history.resumption(name) in RESUMABLE || name in probing || hasTrack(name))
+        fun canRest(name: String) = name in candidates && when (history.resumption(name)) {
+            in RESUMABLE -> true
+            Resumption.Unknown -> name in hidden || name in probing || hasTrack(name)
+            else -> name in probing || hasTrack(name)
+        }
         lateinit var probe: (String) -> Unit
 
         fun publish() {
@@ -284,7 +294,14 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
             }
             // Only what was heard on this device and can start again.
             val closed = history.tracks.map { it.packageName } - byApp.keys
-            closed.filter { it in candidates && history.resumption(it) in UNCERTAIN && !hasTrack(it) && probed.add(it) }.forEach(probe)
+            closed.filter { it in candidates && history.resumption(it) in UNCERTAIN && !hasTrack(it) && it !in probed }.forEach { name ->
+                // It cannot be asked until the user opens it again.
+                if (starter.hidden(name)) hidden += name else {
+                    hidden -= name
+                    probed += name
+                    probe(name)
+                }
+            }
             val resting = closed.filter(::canRest)
             val shown = byApp.keys + resting.take((MAX_APPS - byApp.size).coerceAtLeast(0))
             order.retainAll(shown)
@@ -335,6 +352,8 @@ class NowPlayingMonitor(private val context: Context, private val scope: Corouti
             tracked.clear()
             for (controller in controllers) {
                 val name = controller.packageName
+                // An app that was hidden until it was opened.
+                if (controller.sessionToken !in previous && name !in candidates && !starter.hidden(name) && starter.installed(name)) candidates += name
                 if (controller.sessionToken !in previous && name in candidates && name !in probing && asked[name] != controller.sessionToken) {
                     asked[name] = controller.sessionToken
                     if (history.resumption(name) !in PROVEN) launch { ask(name); publish() }
