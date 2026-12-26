@@ -39,9 +39,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -54,22 +55,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.graphics.shapes.CornerRounding
-import androidx.graphics.shapes.RoundedPolygon
-import androidx.graphics.shapes.toPath
 import dev.noyzone99.flowlauncher.R
-import dev.noyzone99.flowlauncher.domain.layout.FolderTriangleLayout
+import dev.noyzone99.flowlauncher.domain.layout.FolderWedgeLayout
 import dev.noyzone99.flowlauncher.domain.model.Folder
 import dev.noyzone99.flowlauncher.domain.model.Hand
 import dev.noyzone99.flowlauncher.domain.model.TreeLimits
 import dev.noyzone99.flowlauncher.ui.editor.EditableNodes
 import dev.noyzone99.flowlauncher.ui.editor.MoveOutTarget
 import dev.noyzone99.flowlauncher.ui.editor.NodeActions
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.sqrt
 
-/** Folder of the Home in a triangle that fills the corner of the hand, with the name at the bottom. */
+/** Folder of the Home in the corner of the hand: the apps are on the arcs of the favorites, the name at the bottom. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun FolderTriangle(
+fun FolderWedge(
     folder: Folder,
     path: List<String>,
     geometry: HomeGeometry,
@@ -86,19 +87,17 @@ fun FolderTriangle(
     val motion = MaterialTheme.motionScheme
     val density = LocalDensity.current.density
     val right = geometry.hand == Hand.Right
-    val layout = remember(geometry, folder.children.size) { geometry.folderTriangle(folder.children.size) }
+    val layout = remember(geometry, folder.children.size) { geometry.folderWedge(folder.children.size) }
     val moveOut = remember { MoveOutTarget() }
     moveOut.allowed = canMoveOut
 
-    // The corner of the hand stays still while the triangle follows its contents.
-    val width by animateFloatAsState(layout.bounds.width, motion.defaultSpatialSpec(), label = "width")
-    val height by animateFloatAsState(layout.bounds.height, motion.defaultSpatialSpec(), label = "height")
-    val legX by animateFloatAsState((layout.vertices[2] - layout.vertices[0]).x, motion.defaultSpatialSpec(), label = "base")
-    val legY by animateFloatAsState((layout.vertices[1] - layout.vertices[0]).y, motion.defaultSpatialSpec(), label = "side")
+    // The corner of the hand stays still while the long side follows the contents.
+    val radius by animateFloatAsState(layout.radius, motion.defaultSpatialSpec(), label = "radius")
+    val shown = layout.copy(radius = radius)
 
     val touched by rememberUpdatedState(layout)
     Box(
-        // The icons lie on a layer as large as the screen, so only here a touch on the triangle is told from one outside.
+        // The icons lie on a layer as large as the screen, so only here a touch on the wedge is told from one outside.
         Modifier.fillMaxSize().pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
@@ -106,12 +105,11 @@ fun FolderTriangle(
             }
         },
     ) {
-        val corner = layout.vertices[0]
         Surface(
             Modifier
-                .absoluteOffset { IntOffset((if (right) corner.x - width else corner.x).dp.roundToPx(), (corner.y - height).dp.roundToPx()) }
-                .size(width.dp, height.dp),
-            shape = TriangleShape(Size(legX, legY)),
+                .absoluteOffset { IntOffset(shown.bounds.left.dp.roundToPx(), shown.bounds.top.dp.roundToPx()) }
+                .size(shown.bounds.width.dp, shown.bounds.height.dp),
+            shape = WedgeShape(shown.radius, shown.origin - shown.bounds.topLeft, right),
             color = colors.surfaceContainerHigh,
             shadowElevation = 6.dp,
         ) {}
@@ -121,12 +119,12 @@ fun FolderTriangle(
             contentKey = { it.first },
             transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
             label = "level",
-        ) { (_, shown) ->
-            val placed = remember(geometry, shown.children.size) { geometry.folderTriangle(shown.children.size) }
+        ) { (_, current) ->
+            val placed = remember(geometry, current.children.size) { geometry.folderWedge(current.children.size) }
             val slots = remember(placed, density) { iconSlots(placed.centers, placed.itemSize, placed.iconSize, density) }
             Box(Modifier.fillMaxSize()) {
                 EditableNodes(
-                    nodes = shown.children,
+                    nodes = current.children,
                     slots = slots,
                     itemWidth = placed.itemSize.width.dp,
                     iconSize = placed.iconSize.dp,
@@ -139,11 +137,11 @@ fun FolderTriangle(
                     selectedKey = selectedKey,
                     moveOut = moveOut,
                 )
-                if (shown.children.isEmpty()) {
+                if (current.children.isEmpty()) {
                     Text(
                         stringResource(R.string.folder_empty),
                         Modifier
-                            .absoluteOffset(placed.bounds.left.dp, (placed.bounds.bottom - FolderTriangleLayout.FOOTER - 40f).dp)
+                            .absoluteOffset(placed.bounds.left.dp, (placed.bounds.bottom - FolderWedgeLayout.STRIP - 48f).dp)
                             .width(placed.bounds.width.dp)
                             .padding(horizontal = 20.dp),
                         color = colors.onSurfaceVariant,
@@ -156,17 +154,16 @@ fun FolderTriangle(
         Footer(
             folder, path, editing, right, onBack, onEditingChange, onRename,
             Modifier
-                .absoluteOffset(layout.bounds.left.dp, (layout.bounds.bottom - FolderTriangleLayout.FOOTER).dp)
-                .size(layout.bounds.width.dp, FolderTriangleLayout.FOOTER.dp)
-                .absolutePadding(
-                    left = if (right) layout.footerInset.dp else 10.dp,
-                    right = if (right) 10.dp else layout.footerInset.dp,
-                ),
+                .absoluteOffset(layout.bounds.left.dp, (layout.bounds.bottom - FolderWedgeLayout.STRIP).dp)
+                .size(layout.bounds.width.dp, FolderWedgeLayout.STRIP.dp)
+                .absolutePadding(left = if (right) 16.dp else 8.dp, right = if (right) 8.dp else 16.dp),
         )
+        // Above the wedge, or in the space left free by its long side when it is tall.
+        val above = layout.bounds.top - 68f >= geometry.folderTop - 40f
         MoveOutPill(
             moveOut,
-            Modifier.align(if (right) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft)
-                .padding(horizontal = 16.dp).absoluteOffset(y = (layout.bounds.top - 68f).dp),
+            Modifier.align(if (right == above) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft)
+                .padding(horizontal = 16.dp).absoluteOffset(y = (layout.bounds.top - if (above) 68f else 40f).dp),
         )
     }
 }
@@ -218,20 +215,36 @@ private fun Footer(
     }
 }
 
-/** [legs] go from the corner of the hand to the other vertices, in dp and with their direction. */
-private class TriangleShape(private val legs: Size) : Shape {
+/** A right angle in the corner of the hand closed by an arc around [center], in dp, with all the ends rounded. */
+private class WedgeShape(private val radius: Float, private val center: Offset, private val right: Boolean) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val scale = density.density
-        val corner = Offset(if (legs.width < 0f) size.width else 0f, size.height)
-        val triangle = RoundedPolygon(
-            vertices = floatArrayOf(corner.x, corner.y, corner.x + legs.width * scale, corner.y, corner.x, corner.y + legs.height * scale),
-            rounding = CornerRounding(FolderTriangleLayout.RADIUS * scale),
-        )
-        return Outline.Generic(triangle.toPath().asComposePath())
+        val round = FolderWedgeLayout.ROUNDING * scale
+        val far = radius * scale
+        // Drawn for the right hand and mirrored for the left one.
+        val origin = Offset(if (right) center.x * scale else size.width - center.x * scale, center.y * scale)
+        val near = Offset(size.width - round, size.height - round)
+        val reach = far - round
+        val upper = Offset(near.x, origin.y - sqrt(reach * reach - (near.x - origin.x).let { it * it }))
+        val lower = Offset(origin.x - sqrt(reach * reach - (near.y - origin.y).let { it * it }), near.y)
+        val from = (upper - origin).angle()
+        val to = (lower - origin).angle()
+        val path = Path().apply {
+            arcTo(Rect(near, round), 90f, -90f, forceMoveTo = true)
+            arcTo(Rect(upper, round), 0f, from, forceMoveTo = false)
+            arcTo(Rect(origin, far), from, to - from, forceMoveTo = false)
+            arcTo(Rect(lower, round), to, -270f - to, forceMoveTo = false)
+            close()
+        }
+        if (!right) path.transform(Matrix().apply { translate(size.width); scale(-1f) })
+        return Outline.Generic(path)
     }
 
-    override fun equals(other: Any?) = other is TriangleShape && other.legs == legs
-    override fun hashCode() = legs.hashCode()
+    /** Counterclockwise from the right, in negative degrees like the arcs of a path. */
+    private fun Offset.angle() = (atan2(y, x) * 180f / PI.toFloat()).let { if (it > 0f) it - 360f else it }
+
+    override fun equals(other: Any?) = other is WedgeShape && other.radius == radius && other.center == center && other.right == right
+    override fun hashCode() = 31 * radius.hashCode() + center.hashCode()
 }
 
 /** Areas in px of the icons whose items have the given centers in dp. */

@@ -96,10 +96,10 @@ import dev.noyzone99.flowlauncher.data.LauncherTree
 import dev.noyzone99.flowlauncher.domain.editor.NodeEdit
 import dev.noyzone99.flowlauncher.domain.model.AppKey
 import dev.noyzone99.flowlauncher.domain.model.AppShortcut
-import dev.noyzone99.flowlauncher.domain.model.Backdrop
 import dev.noyzone99.flowlauncher.domain.model.Folder
 import dev.noyzone99.flowlauncher.domain.model.FolderView
 import dev.noyzone99.flowlauncher.domain.model.Hand
+import dev.noyzone99.flowlauncher.domain.model.HomeArcs
 import dev.noyzone99.flowlauncher.domain.model.LauncherConfig
 import dev.noyzone99.flowlauncher.domain.model.LauncherNode
 import dev.noyzone99.flowlauncher.domain.model.MAX_FAVORITES
@@ -274,8 +274,9 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
 
     /** Takes an element of a folder to the Home, asking who makes room for it when needed. */
     fun extract(path: List<String>, node: LauncherNode) {
+        val room = favorites.size < MAX_FAVORITES || favorites.any { it.key == node.key } || NodeTree.leavesNothing(favorites, path, node.key)
         when {
-            favorites.size < MAX_FAVORITES || favorites.any { it.key == node.key } -> if (edit(path, NodeEdit.Extract(node.key))) {
+            room -> if (edit(path, NodeEdit.Extract(node.key))) {
                 folderSelection = null
                 undoable(resources.getString(R.string.extracted, nameOf(node)))
             }
@@ -323,14 +324,14 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
 
     val covered by remember { derivedStateOf { flow.state.fold > 0.5f || drawer.progress > 0.9f } }
     SystemBarsAppearance(covered)
-    val translucent = preferences.backdrop == Backdrop.Translucent
-    WallpaperBlur(translucent) { maxOf(flow.state.fold, drawer.progress) }
+    val opacity = preferences.backdropOpacity
+    WallpaperBlur(opacity < 1f) { maxOf(flow.state.fold, drawer.progress) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth.value
         val height = maxHeight.value
-        val geometry = remember(width, height, status, navigation, labelHeight, preferences.hand) {
-            HomeGeometry(width, height, status.value, navigation.value, labelHeight.value, preferences.hand)
+        val geometry = remember(width, height, status, navigation, labelHeight, preferences.hand, config.arcs) {
+            HomeGeometry(width, height, status.value, navigation.value, labelHeight.value, preferences.hand, config.arcs ?: HomeArcs())
         }
         DisposableEffect(geometry, flowRoots, config.gestureProfile, density.density) {
             flow.configure(flowRoots, geometry.profile(config.gestureProfile, density.density), geometry.corner, geometry.viewport())
@@ -441,7 +442,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                     .fillMaxSize()
                     // An open Flow keeps every touch away from the Home, even outside its own area.
                     .then(if (flow.visible) Modifier.pointerInput(Unit) { } else Modifier)
-                    .graphicsLayer { alpha = flow.state.fold.coerceIn(0f, 1f) * if (translucent) TRANSLUCENT else 0.92f }
+                    .graphicsLayer { alpha = flow.state.fold.coerceIn(0f, 1f) * opacity }
                     .background(colors.surfaceContainer),
             )
             FlowGraph(
@@ -556,7 +557,11 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         }
 
         val folder = NodeTree.foldersOn(favorites, folderPath).takeIf { it.size == folderPath.size }?.lastOrNull()
-        if (folderOpen && folder == null) LaunchedEffect(folderPath) { folderPath = folderPath.dropLast(1) }
+        if (folderOpen && folder == null) LaunchedEffect(folderPath) {
+            folderPath = folderPath.dropLast(1)
+            folderSelection = null
+            if (folderPath.isEmpty()) folderEditing = false
+        }
         // Kept while the folder closes.
         var shownFolder by remember { mutableStateOf(folder) }
         var shownPath by remember { mutableStateOf(folderPath) }
@@ -583,13 +588,13 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             onLongPress = { folderEditing = true; folderSelection = it.key },
             onRemove = { remove(shownPath, it) },
         )
-        val canMoveOut = shownPath.size < 2 || NodeTree.childrenAt(favorites, shownPath.dropLast(1)).orEmpty().size < TreeLimits.Home.nested
+        val canMoveOut = shownPath.size < 2 || shownFolder?.children?.size == 1 || NodeTree.childrenAt(favorites, shownPath.dropLast(1)).orEmpty().size < TreeLimits.Home.nested
         fun editFolder(editing: Boolean) { folderEditing = editing; folderSelection = null }
         fun folderBack() { folderPath = folderPath.dropLast(1); folderSelection = null }
         fun closeFolder() { folderPath = emptyList(); editFolder(false) }
         FolderLayer(
             visible = folderOpen && folder != null,
-            // The triangle comes out of its corner, the panel grows in its place.
+            // The wedge comes out of its corner, the panel grows in its place.
             origin = when {
                 preferences.folderView == FolderView.Panel -> TransformOrigin.Center
                 preferences.hand == Hand.Right -> TransformOrigin(1f, geometry.bottom / height)
@@ -615,7 +620,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                             modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
                         )
                     }
-                    FolderView.Triangle -> FolderTriangle(
+                    FolderView.Wedge -> FolderWedge(
                         folder = current,
                         path = shownPath,
                         geometry = geometry,
@@ -666,7 +671,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         Drawer(
             state = drawer,
             preferences = preferences,
-            alpha = if (translucent) TRANSLUCENT else 1f,
+            alpha = opacity,
             onLaunch = ::launch,
             onInfo = { services.launcher.showDetails(it) },
             onAddToHome = { app: AppKey ->
@@ -766,9 +771,6 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         }
     }
 }
-
-/** Enough to read on any wallpaper, even where it cannot be blurred. */
-private const val TRANSLUCENT = 0.72f
 
 /** Keeps the status bar readable when the upper part of the wallpaper is light. */
 @Composable
