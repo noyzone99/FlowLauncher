@@ -3,14 +3,17 @@ package dev.noyzone99.flowlauncher.ui.home
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
@@ -48,14 +51,20 @@ fun EditPanel(title: String, subtitle: String, actions: List<PanelAction>, onDon
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AnimatedContent(title to subtitle, Modifier.weight(1f), label = "selection") { (heading, detail) ->
-                    Column(Modifier.padding(start = 8.dp)) {
+                    Column(Modifier.padding(start = 8.dp, end = 12.dp)) {
                         Text(heading, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     }
                 }
                 Button(onDone) { Text(stringResource(R.string.done)) }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                // Four labels are as many as a phone can show in a row.
+                maxItemsInEachRow = if (actions.size > 4) 3 else 4,
+            ) {
                 for (action in actions) {
                     Surface(
                         onClick = action.onClick,
@@ -91,6 +100,8 @@ object PanelIcons {
     val Info = Icons.Outlined.Info
     val Rename = Icons.Rounded.DriveFileRenameOutline
     val Open = Icons.Rounded.FolderOpen
+    val Wrap = Icons.Rounded.CreateNewFolder
+    val Extract = Icons.AutoMirrored.Rounded.DriveFileMove
     val Remove = Icons.Rounded.RemoveCircleOutline
     val Replace = Icons.Rounded.SwapHoriz
     val Settings = Icons.Rounded.Tune

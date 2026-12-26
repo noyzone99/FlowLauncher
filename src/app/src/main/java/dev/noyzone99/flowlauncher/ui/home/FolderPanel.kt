@@ -21,11 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.domain.model.Folder
+import dev.noyzone99.flowlauncher.domain.model.TreeLimits
 import dev.noyzone99.flowlauncher.ui.editor.MoveOutTarget
 import dev.noyzone99.flowlauncher.ui.editor.NodeActions
 import dev.noyzone99.flowlauncher.ui.editor.NodeGrid
@@ -54,12 +53,12 @@ fun FolderPanel(
     folder: Folder,
     path: List<String>,
     editing: Boolean,
+    selectedKey: String?,
     canMoveOut: Boolean,
     actions: NodeActions,
     onBack: () -> Unit,
     onEditingChange: (Boolean) -> Unit,
     onRename: () -> Unit,
-    onAdd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -84,9 +83,6 @@ fun FolderPanel(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    AnimatedVisibility(editing) {
-                        FilledTonalIconButton(onAdd) { Icon(Icons.Rounded.Add, stringResource(R.string.add_apps)) }
-                    }
                     IconButton({ onEditingChange(!editing) }) {
                         if (editing) Icon(Icons.Rounded.Check, stringResource(R.string.done))
                         else Icon(Icons.Rounded.Edit, stringResource(R.string.edit))
@@ -116,7 +112,7 @@ fun FolderPanel(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
-                        NodeGrid(shown.children, editing, Int.MAX_VALUE, actions, moveOut = moveOut, scroll = scroll)
+                        NodeGrid(shown.children, editing, TreeLimits.Home.nested, actions, moveOut = moveOut, scroll = scroll, selectedKey = selectedKey)
                     }
                 }
             }
