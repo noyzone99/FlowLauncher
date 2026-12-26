@@ -106,6 +106,10 @@ class LayoutTest {
             assertEquals(name, count, triangle.centers.size)
             assertApart(triangle.centers.map { Rect(it - Offset(triangle.itemSize.width / 2, triangle.itemSize.height / 2), triangle.itemSize * 0.999f) }, name)
 
+            assertTrue(name, triangle.centers.all { it in triangle })
+            // Towards the center of the screen, beyond the long side.
+            val beyond = Offset(if (hand == Hand.Right) triangle.bounds.left else triangle.bounds.right, triangle.bounds.top)
+            assertTrue(name, beyond !in triangle)
             val (corner, upper, far) = triangle.vertices
             for (center in triangle.centers) {
                 // The icon corner closest to the long side is still inside it.

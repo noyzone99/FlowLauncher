@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -814,15 +815,14 @@ private fun AllAppsHandle(onClick: () -> Unit, enabled: Boolean, modifier: Modif
 @Composable
 private fun FolderLayer(visible: Boolean, origin: TransformOrigin, onDismiss: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
     val motion = MaterialTheme.motionScheme
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
     AnimatedVisibility(visible, enter = fadeIn(motion.defaultEffectsSpec()), exit = fadeOut(motion.fastEffectsSpec())) {
-        Box(
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.38f))
-                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
-        )
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.38f)))
     }
     AnimatedVisibility(
         visible,
-        modifier.fillMaxSize(),
+        // The folder takes the touches that fall on it, all the others close it.
+        modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { currentOnDismiss() } },
         enter = scaleIn(motion.defaultSpatialSpec(), initialScale = 0.72f, transformOrigin = origin) + fadeIn(motion.fastEffectsSpec()),
         exit = scaleOut(motion.fastSpatialSpec(), targetScale = 0.86f, transformOrigin = origin) + fadeOut(motion.fastEffectsSpec()),
     ) { content() }

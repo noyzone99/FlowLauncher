@@ -6,7 +6,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absoluteOffset
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,13 +96,21 @@ fun FolderTriangle(
     val legX by animateFloatAsState((layout.vertices[2] - layout.vertices[0]).x, motion.defaultSpatialSpec(), label = "base")
     val legY by animateFloatAsState((layout.vertices[1] - layout.vertices[0]).y, motion.defaultSpatialSpec(), label = "side")
 
-    Box(Modifier.fillMaxSize()) {
+    val touched by rememberUpdatedState(layout)
+    Box(
+        // The icons lie on a layer as large as the screen, so only here a touch on the triangle is told from one outside.
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                if (down.position / density in touched) down.consume()
+            }
+        },
+    ) {
         val corner = layout.vertices[0]
         Surface(
             Modifier
                 .absoluteOffset { IntOffset((if (right) corner.x - width else corner.x).dp.roundToPx(), (corner.y - height).dp.roundToPx()) }
-                .size(width.dp, height.dp)
-                .pointerInput(Unit) { detectTapGestures { } },
+                .size(width.dp, height.dp),
             shape = TriangleShape(Size(legX, legY)),
             color = colors.surfaceContainerHigh,
             shadowElevation = 6.dp,

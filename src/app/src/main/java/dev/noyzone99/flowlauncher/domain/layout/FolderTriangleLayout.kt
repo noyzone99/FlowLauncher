@@ -23,6 +23,13 @@ class FolderTriangleLayout private constructor(
     /** Distance of the footer contents from the far side of [bounds], where the triangle is too thin. */
     val footerInset: Float,
 ) {
+    operator fun contains(point: Offset): Boolean {
+        val (corner, upper, far) = vertices
+        val base = (point.x - corner.x) / (far.x - corner.x)
+        val side = (point.y - corner.y) / (upper.y - corner.y)
+        return point in bounds && base + side <= 1f
+    }
+
     companion object {
         const val RADIUS = 32f
         const val FOOTER = 68f
