@@ -190,9 +190,10 @@
     <string name="arcs_app">App finta %1$d</string>
     <string name="arcs_app_reached">App finta %1$d, raggiunta</string>
     <string name="player_idle_text">Avvia qualcosa da qualsiasi app</string>
-    <string name="player_ready">Premi play per ascoltare</string>
     <string name="clock_seconds">Secondi</string>
     <string name="clock_seconds_text">Possono consumare un po’ più di batteria</string>
+    <string name="player_favorite">Preferito</string>
+    <string name="player_other">Altra azione dell’app</string>
     <string name="a11y_branch">%1$s, ramo</string>
     <string name="a11y_folder">%1$s, cartella</string>
     <string name="a11y_move_earlier">Sposta prima</string>

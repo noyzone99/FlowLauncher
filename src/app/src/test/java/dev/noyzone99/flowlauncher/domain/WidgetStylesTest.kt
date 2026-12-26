@@ -3,6 +3,7 @@ package dev.noyzone99.flowlauncher.domain
 import dev.noyzone99.flowlauncher.domain.widget.BuiltInWidget
 import dev.noyzone99.flowlauncher.domain.widget.ClockStyle
 import dev.noyzone99.flowlauncher.domain.widget.PlayerControls
+import dev.noyzone99.flowlauncher.domain.widget.PlayerSlot
 import dev.noyzone99.flowlauncher.domain.widget.TimeLeft
 import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
 import dev.noyzone99.flowlauncher.domain.widget.builtIn
@@ -32,14 +33,28 @@ class WidgetStylesTest {
     }
 
     @Test
-    fun controlsGiveWayInOrderOfImportance() {
-        fun fit(width: Float, extras: Int) = PlayerControls.fit(width, 56f, 44f, previous = true, next = true, extras = extras)
-        assertEquals(PlayerControls(false, false, 0, 0), fit(60f, 3))
-        assertEquals(PlayerControls(false, true, 0, 0), fit(100f, 3))
-        assertEquals(PlayerControls(true, true, 0, 0), fit(150f, 3))
-        assertEquals(PlayerControls(true, true, 1, 1), fit(232f, 3))
-        assertEquals(PlayerControls(true, true, 2, 1), fit(300f, 3))
-        assertEquals(PlayerControls(false, false, 1, 0), PlayerControls.fit(400f, 56f, 44f, previous = false, next = false, extras = 1))
+    fun playerButtonsHaveFixedPlaces() {
+        fun fit(width: Float, extras: Boolean = true) = PlayerControls.fit(width, 56f, 44f, extras)
+        assertEquals(PlayerControls(false, false, emptyList(), emptyList()), fit(60f))
+        assertEquals(PlayerControls(false, true, emptyList(), emptyList()), fit(100f))
+        assertEquals(PlayerControls(true, true, emptyList(), emptyList()), fit(190f))
+        assertEquals(PlayerControls(true, true, listOf(PlayerSlot.Shuffle), listOf(PlayerSlot.Repeat)), fit(240f))
+        assertEquals(listOf(PlayerSlot.Shuffle, PlayerSlot.Favorite), fit(330f).before)
+        assertEquals(listOf(PlayerSlot.Other, PlayerSlot.Repeat), fit(330f).after)
+        assertEquals(emptyList<PlayerSlot>(), fit(330f, extras = false).before)
+    }
+
+    @Test
+    fun actionsOfTheAppsFindTheirPlace() {
+        for (id in listOf("TURN_SHUFFLE_ON", "TURN_SHUFFLE_OFF", "toggleShuffle")) assertEquals(PlayerSlot.Shuffle, PlayerSlot.of(id))
+        for (id in listOf("TURN_REPEAT_ONE_ON", "TURN_REPEAT_ALL_ON", "TURN_REPEAT_OFF")) assertEquals(PlayerSlot.Repeat, PlayerSlot.of(id))
+        for (id in listOf("ADD_TO", "CHECK_FILL", "TOGGLE_LIKE", "thumbs_up", "remove_from_library")) assertEquals(id, PlayerSlot.Favorite, PlayerSlot.of(id))
+        for (id in listOf("START_RADIO", "thumbs_down", "dislike", "speed", "EXIT", "add_to_queue")) assertEquals(id, PlayerSlot.Other, PlayerSlot.of(id))
+        // The label or the icon are enough when the identifier says nothing.
+        assertEquals(PlayerSlot.Repeat, PlayerSlot.of("c1", "Cambia modalità ripetizione", "ic_24"))
+        assertEquals(PlayerSlot.Shuffle, PlayerSlot.of("c2", "", "ic_shuffle_off_24"))
+        assertEquals(PlayerSlot.Favorite, PlayerSlot.of("c3", "Mi piace", ""))
+        assertEquals(PlayerSlot.Other, PlayerSlot.of("c4", "Non mi piace", ""))
     }
 
     @Test

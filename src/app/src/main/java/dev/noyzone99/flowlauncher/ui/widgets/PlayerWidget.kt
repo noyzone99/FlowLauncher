@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -111,6 +113,7 @@ import dev.noyzone99.flowlauncher.data.AppInfo
 import dev.noyzone99.flowlauncher.domain.widget.ArtworkShape
 import dev.noyzone99.flowlauncher.domain.widget.PlayerBackdrop
 import dev.noyzone99.flowlauncher.domain.widget.PlayerControls
+import dev.noyzone99.flowlauncher.domain.widget.PlayerSlot
 import dev.noyzone99.flowlauncher.domain.widget.PlayerStyle
 import dev.noyzone99.flowlauncher.domain.widget.TimeLeft
 import dev.noyzone99.flowlauncher.platform.NowPlaying
@@ -131,7 +134,9 @@ import kotlinx.coroutines.delay
 
 /** Colors of the card, whatever its backdrop is. */
 @Immutable
-private data class PlayerColors(val card: Color, val content: Color, val muted: Color, val button: Color, val onButton: Color)
+private data class PlayerColors(val card: Color, val content: Color, val muted: Color, val button: Color, val onButton: Color) {
+    val off get() = content.copy(alpha = 0.38f)
+}
 
 /**
  * Controls whatever the device is playing, with a single card or one for each app. With nothing
@@ -278,7 +283,7 @@ private fun MiniPlayer(media: NowPlaying, app: AppInfo?, style: PlayerStyle, col
         Artwork(media, app, style.shape, colors, Modifier.fillMaxHeight().widthIn(max = 64.dp).aspectRatio(1f, matchHeightConstraintsFirst = true))
         if (texts) Titles(media, colors, Modifier.weight(1f))
         // The extras would leave no room to the title.
-        Controls(media, colors, PlayerControls.fit((if (texts) width / 2 else width - 84.dp).value, 48f, 44f, media.previous != null, media.next != null, 0), 48.dp, 44.dp)
+        Controls(media, colors, PlayerControls.fit((if (texts) width / 2 else width - 84.dp).value, 48f, 44f, extras = false), 48.dp, 44.dp)
     }
 }
 
@@ -384,7 +389,8 @@ private fun Modifier.fadingEnd() = graphicsLayer { compositingStrategy = Composi
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Progress(media: NowPlaying, style: PlayerStyle, colors: PlayerColors, height: Dp) {
-    if (media.source == PlayerSource.None) {
+    // The place of the bar stays, so that nothing moves between a track and the next one.
+    if (media.duration <= 0) {
         Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxWidth().height(4.dp).background(colors.muted.copy(alpha = 0.3f), RoundedCornerShape(2.dp)))
         }
@@ -448,34 +454,14 @@ private fun Time(text: String, widest: String, colors: PlayerColors) {
     }
 }
 
-/** Button that is not part of the transport, already translated for the card. */
-private class Extra(val icon: Painter, val label: String, val active: Boolean?, val onClick: () -> Unit)
-
-@Composable
-private fun extras(media: NowPlaying): List<Extra> {
-    val shuffleIcon = rememberVectorPainter(Icons.Rounded.Shuffle)
-    val repeatIcon = rememberVectorPainter(if (media.repeat == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat)
-    val shuffleLabel = stringResource(R.string.player_shuffle)
-    val repeatLabel = stringResource(if (media.repeat == RepeatMode.One) R.string.player_repeat_one else R.string.player_repeat)
-    return buildList {
-        media.shuffle?.let { on -> add(Extra(shuffleIcon, shuffleLabel, on) { media.remote.shuffle(!on) }) }
-        media.actions.forEach { add(Extra(BitmapPainter(it.icon), it.label, null, it.run)) }
-        media.repeat?.let { mode ->
-            add(Extra(repeatIcon, repeatLabel, mode != RepeatMode.Off) { media.remote.repeat(RepeatMode.entries[(mode.ordinal + 1) % RepeatMode.entries.size]) })
-        }
-    }
-}
-
+/** Every button has its own place, which does not depend on what the app offers for the current track. */
 @Composable
 private fun PlayerButtons(media: NowPlaying, style: PlayerStyle, colors: PlayerColors, width: Dp, play: Dp, button: Dp) {
-    val offered = if (style.showExtras) extras(media) else emptyList()
-    val fit = PlayerControls.fit(width.value, play.value, button.value, media.previous != null, media.next != null, offered.size)
+    val fit = PlayerControls.fit(width.value, play.value, button.value, style.showExtras)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-        // Shuffle opens the row and repeat closes it, with the buttons of the app beside them.
-        val shown = offered.take(fit.before) + offered.takeLast(fit.after)
-        shown.take(fit.before).forEach { ExtraButton(it, colors, button) }
+        fit.before.forEach { SlotButton(media, it, colors, button) }
         Controls(media, colors, fit, play, button)
-        shown.drop(fit.before).forEach { ExtraButton(it, colors, button) }
+        fit.after.forEach { SlotButton(media, it, colors, button) }
     }
 }
 
@@ -483,75 +469,135 @@ private fun PlayerButtons(media: NowPlaying, style: PlayerStyle, colors: PlayerC
 @Composable
 private fun Controls(media: NowPlaying, colors: PlayerColors, fit: PlayerControls, play: Dp, button: Dp) {
     val starting by LocalServices.current.nowPlaying.starting.collectAsStateWithLifecycle()
-    val enabled = media.source != PlayerSource.None
-    val off = colors.content.copy(alpha = 0.38f)
+    if (fit.previous) {
+        val track = steady(media, media.previous) != Skip.Time
+        PlayerButton(
+            rememberVectorPainter(if (track) Icons.Rounded.SkipPrevious else Icons.Rounded.FastRewind),
+            stringResource(if (track) R.string.player_previous else R.string.player_rewind),
+            media, media.previous != null, colors, button, iconSize = 30.dp,
+        ) { media.previous?.let(media.remote::previous) }
+    }
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-        val tint = IconButtonDefaults.iconButtonColors(contentColor = colors.content, disabledContentColor = off)
-        media.previous?.takeIf { fit.previous }?.let { skip ->
-            val track = skip == Skip.Track
-            IconButton({ media.remote.previous(skip) }, Modifier.size(button), enabled, colors = tint) {
+        // Round while paused, square while playing: the shape follows the state like in the system controls.
+        if (starting == media.packageName && media.source == PlayerSource.Resting) {
+            ContainedLoadingIndicator(Modifier.size(play), containerColor = colors.button, indicatorColor = colors.onButton)
+        } else {
+            FilledIconToggleButton(
+                enabled = media.source != PlayerSource.None,
+                checked = media.playing,
+                onCheckedChange = { media.remote.toggle(media.playing) },
+                shapes = IconToggleButtonShapes(
+                    shape = RoundedCornerShape(50),
+                    pressedShape = RoundedCornerShape(12.dp),
+                    checkedShape = RoundedCornerShape(16.dp),
+                ),
+                modifier = Modifier.size(play),
+                colors = IconButtonDefaults.filledIconToggleButtonColors(
+                    containerColor = colors.button,
+                    contentColor = colors.onButton,
+                    checkedContainerColor = colors.button,
+                    checkedContentColor = colors.onButton,
+                    disabledContainerColor = colors.content.copy(alpha = 0.10f),
+                    disabledContentColor = colors.off,
+                ),
+            ) {
                 Icon(
-                    if (track) Icons.Rounded.SkipPrevious else Icons.Rounded.FastRewind,
-                    stringResource(if (track) R.string.player_previous else R.string.player_rewind),
+                    if (media.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    stringResource(if (media.playing) R.string.player_pause else R.string.player_play),
                     Modifier.size(30.dp),
                 )
             }
         }
-        // Round while paused, square while playing: the shape follows the state like in the system controls.
-        if (starting == media.packageName && media.source == PlayerSource.Resting) {
-            ContainedLoadingIndicator(Modifier.size(play), containerColor = colors.button, indicatorColor = colors.onButton)
-        } else FilledIconToggleButton(
-            enabled = enabled,
-            checked = media.playing,
-            onCheckedChange = { media.remote.toggle(media.playing) },
-            shapes = IconToggleButtonShapes(
-                shape = RoundedCornerShape(50),
-                pressedShape = RoundedCornerShape(12.dp),
-                checkedShape = RoundedCornerShape(16.dp),
-            ),
-            modifier = Modifier.size(play),
-            colors = IconButtonDefaults.filledIconToggleButtonColors(
-                containerColor = colors.button,
-                contentColor = colors.onButton,
-                checkedContainerColor = colors.button,
-                checkedContentColor = colors.onButton,
-                disabledContainerColor = colors.content.copy(alpha = 0.10f),
-                disabledContentColor = off,
-            ),
-        ) {
-            Icon(
-                if (media.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                stringResource(if (media.playing) R.string.player_pause else R.string.player_play),
-                Modifier.size(30.dp),
-            )
-        }
-        media.next?.takeIf { fit.next }?.let { skip ->
-            val track = skip == Skip.Track
-            IconButton({ media.remote.next(skip) }, Modifier.size(button), enabled, colors = tint) {
-                Icon(
-                    if (track) Icons.Rounded.SkipNext else Icons.Rounded.FastForward,
-                    stringResource(if (track) R.string.player_next else R.string.player_forward),
-                    Modifier.size(30.dp),
-                )
+    }
+    if (fit.next) {
+        val track = steady(media, media.next) != Skip.Time
+        PlayerButton(
+            rememberVectorPainter(if (track) Icons.Rounded.SkipNext else Icons.Rounded.FastForward),
+            stringResource(if (track) R.string.player_next else R.string.player_forward),
+            media, media.next != null, colors, button, iconSize = 30.dp,
+        ) { media.next?.let(media.remote::next) }
+    }
+}
+
+/** Last value that the app has given, for when it withdraws it. */
+@Composable
+private fun <T : Any> steady(media: NowPlaying, value: T?): T? {
+    val last = remember(media.packageName) { arrayOfNulls<Any>(1) }
+    if (value != null) last[0] = value
+    @Suppress("UNCHECKED_CAST")
+    return last[0] as T?
+}
+
+/** The button of the app if it has one of that kind, otherwise the standard one. */
+@Composable
+private fun SlotButton(media: NowPlaying, slot: PlayerSlot, colors: PlayerColors, size: Dp) {
+    val action = media.actions[slot]
+    val repeat = media.repeat
+    val label = when (slot) {
+        PlayerSlot.Shuffle -> stringResource(R.string.player_shuffle)
+        PlayerSlot.Favorite -> stringResource(R.string.player_favorite)
+        PlayerSlot.Other -> stringResource(R.string.player_other)
+        PlayerSlot.Repeat -> stringResource(if (repeat == RepeatMode.One) R.string.player_repeat_one else R.string.player_repeat)
+    }
+    val standard = when (slot) {
+        PlayerSlot.Shuffle -> Icons.Rounded.Shuffle
+        PlayerSlot.Favorite -> Icons.Rounded.FavoriteBorder
+        PlayerSlot.Repeat -> if (repeat == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat
+        PlayerSlot.Other -> Icons.Rounded.MoreHoriz
+    }
+    when {
+        action != null -> PlayerButton(remember(action.icon) { BitmapPainter(action.icon) }, action.label, media, action.available, colors, size, onClick = action.run)
+        else -> {
+            val active = when (slot) {
+                PlayerSlot.Shuffle -> media.shuffle
+                PlayerSlot.Repeat -> repeat?.let { it != RepeatMode.Off }
+                else -> null
+            }
+            PlayerButton(rememberVectorPainter(standard), label, media, active != null, colors, size, active) {
+                when (slot) {
+                    PlayerSlot.Shuffle -> media.shuffle?.let { media.remote.shuffle(!it) }
+                    PlayerSlot.Repeat -> repeat?.let { media.remote.repeat(RepeatMode.entries[(it.ordinal + 1) % RepeatMode.entries.size]) }
+                    else -> Unit
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ExtraButton(extra: Extra, colors: PlayerColors, size: Dp) {
-    val state = extra.active?.let { stringResource(if (it) R.string.player_on else R.string.player_off) }
+private fun PlayerButton(
+    icon: Painter,
+    label: String,
+    media: NowPlaying,
+    available: Boolean,
+    colors: PlayerColors,
+    size: Dp,
+    active: Boolean? = null,
+    iconSize: Dp = 24.dp,
+    onClick: () -> Unit,
+) {
+    // Many apps withdraw their buttons for an instant at every change of track: only a lasting change is shown.
+    var enabled by remember(media.packageName, media.source) { mutableStateOf(available) }
+    LaunchedEffect(available, media.packageName, media.source) {
+        if (!available) delay(SETTLING_MILLIS)
+        enabled = available
+    }
+    val state = active?.let { stringResource(if (it) R.string.player_on else R.string.player_off) }
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         IconButton(
-            extra.onClick,
+            onClick,
             Modifier.size(size).semantics { if (state != null) stateDescription = state },
+            enabled = enabled,
             colors = IconButtonDefaults.iconButtonColors(
-                containerColor = if (extra.active == true) colors.content.copy(alpha = 0.16f) else Color.Transparent,
-                contentColor = if (extra.active == false) colors.muted else colors.content,
+                containerColor = if (active == true) colors.content.copy(alpha = 0.16f) else Color.Transparent,
+                contentColor = if (active == false) colors.muted else colors.content,
+                disabledContentColor = colors.off,
             ),
-        ) { Icon(extra.icon, extra.label, Modifier.size(24.dp)) }
+        ) { Icon(icon, label, Modifier.size(iconSize)) }
     }
 }
+
+private const val SETTLING_MILLIS = 900L
 
 /** Nothing to control yet: it says why, with the only useful action. */
 @Composable

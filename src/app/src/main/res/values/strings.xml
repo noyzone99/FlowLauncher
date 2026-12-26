@@ -201,9 +201,10 @@
     <string name="arcs_app">Blank app %1$d</string>
     <string name="arcs_app_reached">Blank app %1$d, reached</string>
     <string name="player_idle_text">Start something from any app</string>
-    <string name="player_ready">Press play to listen</string>
     <string name="clock_seconds">Seconds</string>
     <string name="clock_seconds_text">They may use a little more battery</string>
+    <string name="player_favorite">Favorite</string>
+    <string name="player_other">Other action of the app</string>
     <string name="a11y_branch">%1$s, branch</string>
     <string name="a11y_folder">%1$s, folder</string>
     <string name="a11y_move_earlier">Move earlier</string>
