@@ -38,10 +38,10 @@ class TreeEditor(
             is NodeEdit.Reorder -> reorder(level, edit.keys)
             is NodeEdit.Merge ->
                 NodeTree.merge(level, level.indexOfKey(edit.source), level.indexOfKey(edit.target), limits.nested, newFolder)
-            is NodeEdit.MoveOut -> return NodeTree.moveOut(roots, path, level.indexOfKey(edit.key), limits)
+            is NodeEdit.MoveOut -> return NodeTree.moveOut(roots, path, level.indexOfKey(edit.key), limits, isAvailable)
             is NodeEdit.Extract -> {
-                val room = if (edit.swap == null) roots.withRoom(limits.root) else roots
-                return NodeTree.extract(room, path, edit.key, limits, edit.swap)
+                return NodeTree.extract(roots, path, edit.key, limits, edit.swap, isAvailable)
+                    ?: NodeTree.extract(roots.withRoom(limits.root), path, edit.key, limits, edit.swap, isAvailable)
             }
             is NodeEdit.Wrap -> NodeTree.wrap(level, edit.key, newFolder)
             is NodeEdit.Remove -> level.filter { it.key != edit.key }.takeIf { it.size < level.size }

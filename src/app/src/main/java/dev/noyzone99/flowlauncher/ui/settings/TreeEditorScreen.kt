@@ -98,6 +98,7 @@ fun TreeEditorScreen(tree: LauncherTree, config: LauncherConfig, onBack: () -> U
     var removing by remember { mutableStateOf<Folder?>(null) }
     val moveOut = remember { MoveOutTarget() }
     moveOut.allowed = path.isEmpty() ||
+        folders.last().children.size == 1 ||
         (folders.getOrNull(folders.size - 2)?.children ?: roots).size < tree.limits.at(path.size - 1)
 
     fun edit(edit: NodeEdit): Boolean = services.trees.apply(tree, path, edit).also { accepted ->

@@ -107,18 +107,48 @@ object NodeTree {
         if (path.isEmpty()) return false
         val item = childrenAt(roots, path)?.getOrNull(index) ?: return false
         val parent = childrenAt(roots, path.dropLast(1)) ?: return false
-        return parent.any { it.key == item.key } || parent.size < limits.at(path.size - 1)
+        return parent.any { it.key == item.key } || parent.size < limits.at(path.size - 1) || emptied(roots, path, item.key) < path.size
     }
 
-    /** Moves an element one level up. A duplicate shortcut in the parent simply absorbs it. */
+    /**
+     * Level of the outermost folder on [path] left without anything available once [key] goes away,
+     * or the size of [path] when they all keep something.
+     */
+    private fun emptied(roots: List<LauncherNode>, path: List<String>, key: String, isAvailable: (AppKey) -> Boolean = { true }): Int {
+        var first = path.size
+        var leaving = key
+        for (folder in foldersOn(roots, path).asReversed()) {
+            if (visible(folder.children.filter { it.key != leaving }, isAvailable).isNotEmpty()) break
+            leaving = folder.key
+            first--
+        }
+        return first
+    }
+
+    /** Whether the first folder on [path] would be empty without [key], which can then take its place. */
+    fun leavesNothing(roots: List<LauncherNode>, path: List<String>, key: String) = path.isNotEmpty() && emptied(roots, path, key) == 0
+
+    /** Puts [item] in the place of a folder, unless the level already has it. */
+    private fun List<LauncherNode>.replaceFolder(id: String, item: LauncherNode): List<LauncherNode> =
+        if (any { it.key == item.key }) filterNot { it is Folder && it.id == id } else map { if (it is Folder && it.id == id) item else it }
+
+    /**
+     * Moves an element one level up. A duplicate shortcut in the parent simply absorbs it, and a
+     * folder that would be left empty gives its place to the element.
+     */
     fun moveOut(
         roots: List<LauncherNode>,
         path: List<String>,
         index: Int,
         limits: TreeLimits,
+        isAvailable: (AppKey) -> Boolean = { true },
     ): List<LauncherNode>? {
+        val item = childrenAt(roots, path)?.getOrNull(index) ?: return null
+        if (path.isEmpty()) return null
+        if (emptied(roots, path, item.key, isAvailable) < path.size) {
+            return update(roots, path.dropLast(1)) { it.replaceFolder(path.last(), item) }
+        }
         if (!canMoveOut(roots, path, index, limits)) return null
-        val item = childrenAt(roots, path)!![index]
         val without = update(roots, path) { it.filterIndexed { i, _ -> i != index } }
         return update(without, path.dropLast(1)) { parent ->
             if (parent.any { it.key == item.key }) parent else parent + item
@@ -127,15 +157,26 @@ object NodeTree {
 
     /**
      * Takes an element from any depth straight to the first level. When there is no room, [swap] is
-     * the element of the first level that leaves its place to it and goes where it was.
+     * the element of the first level that leaves its place to it and goes where it was. Folders do
+     * not stay empty: one of the first level gives its place to the element, the others go away.
      */
-    fun extract(roots: List<LauncherNode>, path: List<String>, key: String, limits: TreeLimits, swap: String?): List<LauncherNode>? {
+    fun extract(
+        roots: List<LauncherNode>,
+        path: List<String>,
+        key: String,
+        limits: TreeLimits,
+        swap: String?,
+        isAvailable: (AppKey) -> Boolean = { true },
+    ): List<LauncherNode>? {
         if (path.isEmpty()) return null
         val item = childrenAt(roots, path)?.firstOrNull { it.key == key } ?: return null
         val present = roots.any { it.key == key }
         if (present || swap == null) {
+            val empty = emptied(roots, path, key, isAvailable)
+            if (empty == 0) return roots.replaceFolder(path.first(), item)
             if (!present && roots.size >= limits.root) return null
-            val without = update(roots, path) { level -> level.filter { it.key != key } }
+            val gone = if (empty < path.size) foldersOn(roots, path)[empty].key else key
+            val without = update(roots, path.take(empty)) { level -> level.filter { it.key != gone } }
             return if (present) without else without + item
         }
         val leaving = roots.firstOrNull { it.key == swap }?.takeIf { it !is Folder || it.id != path.first() } ?: return null
