@@ -23,41 +23,66 @@ val ClockFont.label: Int
     get() = when (this) {
         ClockFont.Flex -> R.string.font_flex
         ClockFont.System -> R.string.font_system
+        ClockFont.Geometric -> R.string.font_geometric
+        ClockFont.Grotesque -> R.string.font_grotesque
+        ClockFont.Condensed -> R.string.font_condensed
         ClockFont.Serif -> R.string.font_serif
+        ClockFont.Slab -> R.string.font_slab
         ClockFont.Mono -> R.string.font_mono
+        ClockFont.Typewriter -> R.string.font_typewriter
         ClockFont.Script -> R.string.font_script
         ClockFont.Casual -> R.string.font_casual
     }
 
-/** The others come with a single weight. */
-val ClockFont.hasWeights: Boolean get() = this == ClockFont.Flex || this == ClockFont.System || this == ClockFont.Serif
+/**
+ * The typefaces come with the app: phones that let the user choose the font replace the system
+ * families too, and serif, monospace or cursive would all look the same.
+ */
+private val ClockFont.resource: Int?
+    get() = when (this) {
+        ClockFont.Flex -> R.font.roboto_flex
+        ClockFont.System -> null
+        ClockFont.Geometric -> R.font.montserrat
+        ClockFont.Grotesque -> R.font.bricolage_grotesque
+        ClockFont.Condensed -> R.font.oswald
+        ClockFont.Serif -> R.font.lora
+        ClockFont.Slab -> R.font.roboto_slab
+        ClockFont.Mono -> R.font.roboto_mono
+        ClockFont.Typewriter -> R.font.cutive_mono
+        ClockFont.Script -> R.font.dancing_script
+        ClockFont.Casual -> R.font.coming_soon
+    }
 
-@OptIn(ExperimentalTextApi::class)
-fun ClockFont.family(weight: Int, width: Int): FontFamily = when (this) {
-    ClockFont.Flex -> FontFamily(
-        Font(
-            R.font.roboto_flex,
-            FontWeight(weight),
-            variationSettings = FontVariation.Settings(FontVariation.weight(weight), FontVariation.width(width.toFloat())),
-        ),
-    )
-    ClockFont.System -> FontFamily.SansSerif
-    ClockFont.Serif -> FontFamily.Serif
-    ClockFont.Mono -> FontFamily.Monospace
-    ClockFont.Script -> FontFamily.Cursive
-    ClockFont.Casual -> FontFamily(android.graphics.Typeface.create("casual", android.graphics.Typeface.NORMAL))
-}
+/** Height of the digits, in em. */
+private val ClockFont.digitHeight: Float
+    get() = when (this) {
+        ClockFont.Condensed -> 0.82f
+        ClockFont.Grotesque -> 0.675f
+        ClockFont.Typewriter -> 0.58f
+        ClockFont.Casual -> 0.75f
+        else -> 0.715f
+    }
 
 /** Height of a line of digits, in em. */
-private const val LINE_HEIGHT = 0.86f
-private const val DIGIT_HEIGHT = 0.715f
+private val ClockFont.lineHeight: Float get() = digitHeight + 0.145f
+
+@OptIn(ExperimentalTextApi::class)
+fun ClockFont.family(weight: Int, width: Int): FontFamily {
+    val file = resource ?: return FontFamily.SansSerif
+    val axes = if (this == ClockFont.Flex) {
+        FontVariation.Settings(FontVariation.weight(weight), FontVariation.width(width.toFloat()))
+    } else {
+        FontVariation.Settings(FontVariation.weight(weight))
+    }
+    return FontFamily(Font(file, FontWeight(weight), variationSettings = axes))
+}
 
 /** Digits have no descenders, and every font reserves a different room above them: only their own height counts. */
-fun Modifier.digitLine(style: TextStyle) = layout { measurable, constraints ->
+fun Modifier.digitLine(font: ClockFont, style: TextStyle) = layout { measurable, constraints ->
     val text = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
     val size = style.fontSize.toPx()
-    val height = (size * LINE_HEIGHT).roundToInt()
-    layout(text.width, height) { text.place(0, ((height + size * DIGIT_HEIGHT) / 2).roundToInt() - text[FirstBaseline]) }
+    val height = (size * font.lineHeight).roundToInt()
+    layout(text.width, height) { text.place(0, ((height + size * font.digitHeight) / 2).roundToInt() - text[FirstBaseline]) }
 }
 
 /** Finds the text style that makes the digits fit an area, or fill its width when asked to. */
@@ -67,7 +92,7 @@ class ClockFitter(private val measurer: TextMeasurer, private val density: Densi
     fun fit(style: ClockStyle, sample: String, width: Float, height: Float, largest: Float): TextStyle {
         val lines = if (style.layout == ClockLayout.Stacked) 2 else 1
         val text = if (lines == 2) "00" else sample
-        var size = minOf(height / lines / LINE_HEIGHT, largest) * style.size
+        var size = minOf(height / lines / style.font.lineHeight, largest) * style.size
         var axis = style.width
         var spacing = style.spacing
         val stretch = style.fill && size > 0f
@@ -94,8 +119,8 @@ class ClockFitter(private val measurer: TextMeasurer, private val density: Densi
 
     private fun style(style: ClockStyle, axis: Int, spacing: Float, size: Float) = with(density) {
         TextStyle(
-            fontFamily = style.font.family(style.weight, axis),
-            fontWeight = if (style.font.hasWeights) FontWeight(style.weight) else FontWeight.Normal,
+            fontFamily = style.font.family(style.shownWeight, axis),
+            fontWeight = FontWeight(style.shownWeight),
             fontFeatureSettings = "tnum",
             fontSize = size.toSp(),
             letterSpacing = spacing.em,

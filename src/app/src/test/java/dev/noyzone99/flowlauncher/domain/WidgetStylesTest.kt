@@ -54,6 +54,6 @@ class WidgetStylesTest {
     @Test
     fun clockStyleRejectsValuesOutOfRange() {
         val style = ClockStyle(weight = 5000, width = 1, spacing = Float.NaN, size = 0f).sanitized()
-        assertEquals(ClockStyle(weight = 900, width = 25, spacing = 0f, size = 0.4f), style)
+        assertEquals(ClockStyle(weight = 800, width = 25, spacing = 0f, size = 0.4f), style)
     }
 }

@@ -135,14 +135,14 @@ fun ClockWidget(style: ClockStyle, interactive: Boolean, modifier: Modifier = Mo
             ) {
                 val digits = face.withShadow(palette.shadow)
                 if (stacked) {
-                    Text(hours.padStart(2, '0'), Modifier.digitLine(face), style = digits, color = first, maxLines = 1, softWrap = false)
-                    Text(minutes, Modifier.digitLine(face), style = digits, color = second, maxLines = 1, softWrap = false)
+                    Text(hours.padStart(2, '0'), Modifier.digitLine(style.font, face), style = digits, color = first, maxLines = 1, softWrap = false)
+                    Text(minutes, Modifier.digitLine(style.font, face), style = digits, color = second, maxLines = 1, softWrap = false)
                 } else {
                     val text = buildAnnotatedString {
                         withStyle(SpanStyle(first)) { append("$hours:") }
                         withStyle(SpanStyle(second)) { append(minutes) }
                     }
-                    Text(text, Modifier.digitLine(face), style = digits, maxLines = 1, softWrap = false)
+                    Text(text, Modifier.digitLine(style.font, face), style = digits, maxLines = 1, softWrap = false)
                 }
             }
         }

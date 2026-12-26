@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.SpaceBar
 import androidx.compose.material.icons.rounded.Square
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WidthNormal
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -132,11 +134,7 @@ private fun ClockSettings(style: ClockStyle, change: ((ClockStyle) -> ClockStyle
     val granted by LocalServices.current.notifications.granted.collectAsStateWithLifecycle()
     SettingsGroup(stringResource(R.string.clock_text)) {
         row { FontRow(style) { font -> change { it.copy(font = font) } } }
-        if (style.font.hasWeights) row {
-            SliderRow(Icons.Rounded.FormatBold, R.string.clock_weight, style.weight.toFloat(), ClockStyle.WEIGHTS.toFloats(), "${style.weight}") { value ->
-                change { it.copy(weight = (value / 10).roundToInt() * 10) }
-            }
-        }
+        if (style.font.weights.size > 1) row { WeightRow(style) { weight -> change { it.copy(weight = weight) } } }
         if (style.font == ClockFont.Flex && !style.fill) row {
             SliderRow(Icons.Rounded.WidthNormal, R.string.clock_width, style.width.toFloat(), ClockStyle.WIDTHS.toFloats(), "${style.width}%") { value ->
                 change { it.copy(width = value.roundToInt()) }
@@ -204,6 +202,9 @@ private fun PlayerSettings(style: PlayerStyle, change: ((PlayerStyle) -> PlayerS
         }
     }
     SettingsGroup(stringResource(R.string.player_controls)) {
+        switch(Icons.Rounded.ViewCarousel, resources.getString(R.string.player_separate), resources.getString(R.string.player_separate_text), style.separate) { value ->
+            change { it.copy(separate = value) }
+        }
         switch(Icons.Rounded.Schedule, resources.getString(R.string.player_times), resources.getString(R.string.player_times_text), style.showTimes) { value ->
             change { it.copy(showTimes = value) }
         }
@@ -226,36 +227,64 @@ fun AccessRow(reason: Int) {
 }
 
 @Composable
-private fun FontRow(style: ClockStyle, onSelect: (ClockFont) -> Unit) {
+private fun FontRow(style: ClockStyle, onSelect: (ClockFont) -> Unit) = SpecimenRow(
+    Icons.Rounded.TextFields, R.string.clock_font, ClockFont.entries, style.font, { it.label }, { style.copy(font = it) }, onSelect,
+)
+
+@Composable
+private fun WeightRow(style: ClockStyle, onSelect: (Int) -> Unit) = SpecimenRow(
+    Icons.Rounded.FormatBold, R.string.clock_weight, style.font.weights, style.shownWeight, ::weightLabel, { style.copy(weight = it) }, onSelect,
+)
+
+private fun weightLabel(weight: Int) = when (weight) {
+    300 -> R.string.weight_light
+    400 -> R.string.weight_regular
+    600 -> R.string.weight_semibold
+    700 -> R.string.weight_bold
+    else -> R.string.weight_extrabold
+}
+
+/** Choice between styles of the digits, each one written in its own style. */
+@Composable
+private fun <T> SpecimenRow(
+    icon: ImageVector,
+    title: Int,
+    options: List<T>,
+    current: T,
+    label: (T) -> Int,
+    style: (T) -> ClockStyle,
+    onSelect: (T) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(bottom = 16.dp)) {
-        SettingsRow(Icons.Rounded.TextFields, stringResource(R.string.clock_font), stringResource(style.font.label))
+        SettingsRow(icon, stringResource(title), stringResource(label(current)))
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            for (font in ClockFont.entries) {
-                val selected = font == style.font
+            for (option in options) {
+                val selected = option == current
+                val shown = style(option)
                 val shape = RoundedCornerShape(if (selected) 28.dp else 16.dp)
                 Column(
                     Modifier
                         .clip(shape)
                         .border(if (selected) 2.dp else 1.dp, if (selected) colors.primary else colors.outlineVariant, shape)
-                        .selectable(selected, role = Role.RadioButton) { onSelect(font) }
+                        .selectable(selected, role = Role.RadioButton) { onSelect(option) }
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
                         "12",
                         style = TextStyle(
-                            fontFamily = font.family(style.weight, 100),
-                            fontWeight = if (font.hasWeights) FontWeight(style.weight) else FontWeight.Normal,
+                            fontFamily = shown.font.family(shown.shownWeight, 100),
+                            fontWeight = FontWeight(shown.shownWeight),
                             fontSize = 30.sp,
                             lineHeight = 38.sp,
                         ),
                         color = if (selected) colors.primary else colors.onSurface,
                     )
-                    Text(stringResource(font.label), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    Text(stringResource(label(option)), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 }
             }
         }
