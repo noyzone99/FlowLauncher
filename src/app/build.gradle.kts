@@ -19,8 +19,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // The release key comes from the environment: without it the APK stays unsigned.
+    val keystore = providers.environmentVariable("FLOW_KEYSTORE_FILE").orNull
+    if (!keystore.isNullOrEmpty()) {
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = providers.environmentVariable("FLOW_KEYSTORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("FLOW_KEY_ALIAS").getOrElse("flowlauncher")
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
