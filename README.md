@@ -119,3 +119,33 @@ On first start FlowLauncher walks you through a short guide, asks which hand you
 
 > On some Motorola phones the background app management hides apps you haven't opened in a while from other apps, launchers included. If something is missing, set FlowLauncher to "always allow" there.
 
+## Free, and it stays that way
+
+FlowLauncher is an open project and will always be one. There will never be a paid version, a "Pro" tier, subscriptions, in-app purchases or ads. No features locked behind anything. What you see here is the whole launcher.
+
+The [AGPL-3.0](LICENSE) license backs that up: you can use it, study it, change it and share it, and whoever distributes a modified version has to share its source under the same terms.
+
+## Project status
+
+FlowLauncher is young. Versions are still `0.0.x`, which means it's being tested and you should expect rough edges. I develop it and try it on a Motorola Edge 50 Neo, so reports from other screen sizes and manufacturers are especially useful.
+
+## Languages
+
+The app currently speaks:
+
+- English
+- Italian
+
+It follows the language of your phone, and from Android 13 you can also choose it just for this app.
+
+More languages will come soon, but they're not at the top of the list: fixing functional bugs and other more important things go first. If you'd like to take care of one anyway, copy `src/app/src/main/res/values/strings.xml` into a `values-<language>` folder, translate it and open a pull request.
+
+## Contributing
+
+Every improvement and every request is welcome.
+
+- Found a bug? [Open an issue](../../issues). Tell me the phone, the Android version and how to reproduce it.
+- Have an idea, or a doubt about how something should work? [Start a discussion](../../discussions).
+- Want to write the code yourself? [Send a pull request](../../pulls). For bigger changes let's talk about it first, so nobody wastes time.
+
+If you only try it and tell me what felt awkward under your thumb, that helps a lot too. Hands are different, and I only have mine.
