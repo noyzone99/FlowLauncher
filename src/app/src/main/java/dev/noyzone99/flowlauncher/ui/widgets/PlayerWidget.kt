@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconToggleButton
@@ -101,6 +102,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -112,6 +114,8 @@ import dev.noyzone99.flowlauncher.domain.widget.PlayerControls
 import dev.noyzone99.flowlauncher.domain.widget.PlayerStyle
 import dev.noyzone99.flowlauncher.domain.widget.TimeLeft
 import dev.noyzone99.flowlauncher.platform.NowPlaying
+import dev.noyzone99.flowlauncher.platform.PlayerRemote
+import dev.noyzone99.flowlauncher.platform.PlayerSource
 import dev.noyzone99.flowlauncher.platform.Players
 import dev.noyzone99.flowlauncher.platform.RepeatMode
 import dev.noyzone99.flowlauncher.platform.Skip
@@ -129,15 +133,30 @@ import kotlinx.coroutines.delay
 @Immutable
 private data class PlayerColors(val card: Color, val content: Color, val muted: Color, val button: Color, val onButton: Color)
 
-/** Controls whatever the device is playing, with a single card or one for each app. */
+/**
+ * Controls whatever the device is playing, with a single card or one for each app. With nothing
+ * playing it offers the players that can start again, like the system.
+ */
 @Composable
 fun PlayerWidget(style: PlayerStyle, interactive: Boolean, modifier: Modifier = Modifier) {
-    val players by LocalServices.current.nowPlaying.players.collectAsStateWithLifecycle()
+    val monitor = LocalServices.current.nowPlaying
+    val players = monitor.players.collectAsStateWithLifecycle().value ?: return
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { monitor.leave() }
+    val current = players.current
     when {
-        !style.separate -> PlayerCard(players.current, style, interactive, modifier)
-        players.apps.size < 2 -> PlayerCard(players.apps.firstOrNull(), style, interactive, modifier, badge = true)
+        !style.separate && current != null -> PlayerCard(current, style, interactive, modifier)
+        players.apps.isEmpty() -> PlayerCard(emptyPlayer(), style, interactive = false, modifier)
+        players.apps.size == 1 -> PlayerCard(players.apps.single(), style, interactive, modifier, badge = true)
         else -> PlayerPager(players, style, interactive, modifier)
     }
+}
+
+/** Same shape as the others, without anything to press. */
+@Composable
+private fun emptyPlayer(): NowPlaying {
+    val title = stringResource(R.string.player_idle)
+    val text = stringResource(R.string.player_idle_text)
+    return remember(title, text) { NowPlaying.idle(PlayerSource.None, "", "", title, text, null, PlayerRemote.None) }
 }
 
 /** Cards that scroll sideways, like the ones of the system. Whoever starts playing comes into view. */
@@ -145,7 +164,7 @@ fun PlayerWidget(style: PlayerStyle, interactive: Boolean, modifier: Modifier = 
 private fun PlayerPager(players: Players, style: PlayerStyle, interactive: Boolean, modifier: Modifier) {
     val apps = players.apps
     val playing = players.current?.takeIf { it.playing }?.packageName
-    val pager = rememberPagerState(apps.indexOfFirst { it.packageName == playing }.coerceAtLeast(0)) { apps.size }
+    val pager = rememberPagerState(apps.indexOfFirst { it.packageName == players.latest }.coerceAtLeast(0)) { apps.size }
     LaunchedEffect(playing) {
         val page = apps.indexOfFirst { it.packageName == playing }
         if (page >= 0) pager.animateScrollToPage(page)
@@ -164,15 +183,15 @@ private fun PlayerPager(players: Players, style: PlayerStyle, interactive: Boole
 
 /** What is shown depends on the size of the card. The [badge] tells which app it belongs to. */
 @Composable
-private fun PlayerCard(media: NowPlaying?, style: PlayerStyle, interactive: Boolean, modifier: Modifier = Modifier, badge: Boolean = false) {
+private fun PlayerCard(media: NowPlaying, style: PlayerStyle, interactive: Boolean, modifier: Modifier = Modifier, badge: Boolean = false) {
     val services = LocalServices.current
     val context = LocalContext.current
     val granted by services.notifications.granted.collectAsStateWithLifecycle()
     val catalog = LocalCatalog.current
-    val app = remember(catalog, media?.packageName, badge) {
-        if (badge) catalog.apps.firstOrNull { it.key.packageName == media?.packageName } else null
+    val app = remember(catalog, media.packageName, badge) {
+        if (badge) catalog.apps.firstOrNull { it.key.packageName == media.packageName } else null
     }
-    val art = media?.art
+    val art = media.art
     val overArt = style.backdrop == PlayerBackdrop.Artwork && art != null
     val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val extracted by rememberArtworkScheme(art, dark = darkTheme || overArt)
@@ -181,7 +200,7 @@ private fun PlayerCard(media: NowPlaying?, style: PlayerStyle, interactive: Bool
 
     Box(modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)).background(card)) {
         if (overArt) ArtBackdrop(art, card)
-        val open = if (interactive && media != null) {
+        val open = if (interactive) {
             Modifier.clickable(onClickLabel = stringResource(R.string.open_app_named, media.app)) { media.remote.open(context) }
         } else {
             Modifier
@@ -190,9 +209,6 @@ private fun PlayerCard(media: NowPlaying?, style: PlayerStyle, interactive: Bool
             when {
                 !granted -> PlayerMessage(colors, maxWidth, maxHeight, stringResource(R.string.player_access), stringResource(R.string.allow)) {
                     SystemIntents.start(context, services.notifications.settings)
-                }
-                media == null -> PlayerMessage(colors, maxWidth, maxHeight, stringResource(R.string.player_idle), stringResource(R.string.player_play)) {
-                    services.nowPlaying.resume()
                 }
                 maxHeight < 112.dp -> MiniPlayer(media, app, style, colors, maxWidth)
                 maxHeight >= 300.dp || maxWidth < 220.dp && maxHeight >= 220.dp -> TallPlayer(media, app, style, colors, maxWidth)
@@ -311,8 +327,18 @@ private fun ArtworkShape.shape(): Shape = when (this) {
 private fun Artwork(media: NowPlaying, app: AppInfo?, shape: ArtworkShape, colors: PlayerColors, modifier: Modifier) {
     BoxWithConstraints(modifier) {
         val badge = (maxWidth * 0.34f).coerceIn(18.dp, 34.dp)
+        // Without a cover the icon of the app takes its place.
+        val alone = app.takeIf { media.source == PlayerSource.Resting && media.art == null }
         Crossfade(media.art, Modifier.fillMaxSize().clip(shape.shape()), label = "artwork") { art ->
-            if (art == null) {
+            if (alone != null) {
+                Box(Modifier.fillMaxSize().background(colors.content.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                    AppIcon(alone, this@BoxWithConstraints.maxWidth * 0.62f)
+                }
+            } else if (media.source == PlayerSource.None) {
+                Box(Modifier.fillMaxSize().background(colors.content.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.MusicNote, null, Modifier.fillMaxSize(0.5f), tint = colors.muted)
+                }
+            } else if (art == null) {
                 Box(Modifier.fillMaxSize().background(colors.button), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.MusicNote, null, Modifier.fillMaxSize(0.5f), tint = colors.onButton)
                 }
@@ -320,7 +346,7 @@ private fun Artwork(media: NowPlaying, app: AppInfo?, shape: ArtworkShape, color
                 Image(remember(art) { BitmapPainter(art.asImageBitmap()) }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }
-        if (app != null) {
+        if (app != null && alone == null) {
             Box(
                 Modifier.align(Alignment.BottomEnd).offset(5.dp, 5.dp).background(colors.card, IconShape).padding(2.dp),
             ) { AppIcon(app, badge) }
@@ -358,6 +384,11 @@ private fun Modifier.fadingEnd() = graphicsLayer { compositingStrategy = Composi
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Progress(media: NowPlaying, style: PlayerStyle, colors: PlayerColors, height: Dp) {
+    if (media.source == PlayerSource.None) {
+        Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(4.dp).background(colors.muted.copy(alpha = 0.3f), RoundedCornerShape(2.dp)))
+        }
+    }
     if (media.duration <= 0) return
     val position by rememberPosition(media)
     var dragged by remember { mutableStateOf<Float?>(null) }
@@ -451,11 +482,14 @@ private fun PlayerButtons(media: NowPlaying, style: PlayerStyle, colors: PlayerC
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Controls(media: NowPlaying, colors: PlayerColors, fit: PlayerControls, play: Dp, button: Dp) {
+    val starting by LocalServices.current.nowPlaying.starting.collectAsStateWithLifecycle()
+    val enabled = media.source != PlayerSource.None
+    val off = colors.content.copy(alpha = 0.38f)
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-        val tint = IconButtonDefaults.iconButtonColors(contentColor = colors.content)
+        val tint = IconButtonDefaults.iconButtonColors(contentColor = colors.content, disabledContentColor = off)
         media.previous?.takeIf { fit.previous }?.let { skip ->
             val track = skip == Skip.Track
-            IconButton({ media.remote.previous(skip) }, Modifier.size(button), colors = tint) {
+            IconButton({ media.remote.previous(skip) }, Modifier.size(button), enabled, colors = tint) {
                 Icon(
                     if (track) Icons.Rounded.SkipPrevious else Icons.Rounded.FastRewind,
                     stringResource(if (track) R.string.player_previous else R.string.player_rewind),
@@ -464,7 +498,10 @@ private fun Controls(media: NowPlaying, colors: PlayerColors, fit: PlayerControl
             }
         }
         // Round while paused, square while playing: the shape follows the state like in the system controls.
-        FilledIconToggleButton(
+        if (starting == media.packageName && media.source == PlayerSource.Resting) {
+            ContainedLoadingIndicator(Modifier.size(play), containerColor = colors.button, indicatorColor = colors.onButton)
+        } else FilledIconToggleButton(
+            enabled = enabled,
             checked = media.playing,
             onCheckedChange = { media.remote.toggle(media.playing) },
             shapes = IconToggleButtonShapes(
@@ -478,6 +515,8 @@ private fun Controls(media: NowPlaying, colors: PlayerColors, fit: PlayerControl
                 contentColor = colors.onButton,
                 checkedContainerColor = colors.button,
                 checkedContentColor = colors.onButton,
+                disabledContainerColor = colors.content.copy(alpha = 0.10f),
+                disabledContentColor = off,
             ),
         ) {
             Icon(
@@ -488,7 +527,7 @@ private fun Controls(media: NowPlaying, colors: PlayerColors, fit: PlayerControl
         }
         media.next?.takeIf { fit.next }?.let { skip ->
             val track = skip == Skip.Track
-            IconButton({ media.remote.next(skip) }, Modifier.size(button), colors = tint) {
+            IconButton({ media.remote.next(skip) }, Modifier.size(button), enabled, colors = tint) {
                 Icon(
                     if (track) Icons.Rounded.SkipNext else Icons.Rounded.FastForward,
                     stringResource(if (track) R.string.player_next else R.string.player_forward),

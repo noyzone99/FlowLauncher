@@ -6,7 +6,6 @@ package dev.noyzone99.flowlauncher.platform
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.media.AudioManager
 import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
@@ -18,26 +17,31 @@ import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
-import android.view.KeyEvent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.net.toUri
+import dev.noyzone99.flowlauncher.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Button defined by the app that is playing, with its own icon: favorite, speed, skip 15 seconds. */
 class PlayerAction(val id: String, val label: String, val icon: ImageBitmap, val run: () -> Unit)
@@ -45,6 +49,18 @@ class PlayerAction(val id: String, val label: String, val icon: ImageBitmap, val
 enum class RepeatMode { Off, All, One }
 
 enum class Skip { Track, Time }
+
+/** Where the contents of a player come from. */
+enum class PlayerSource {
+    /** The app is running. */
+    Session,
+
+    /** The app is not running, but it can start from here. */
+    Resting,
+
+    /** There is no player at all. */
+    None,
+}
 
 /** What the device is playing. Times are in milliseconds, [updatedAt] on the elapsed-realtime clock. */
 data class NowPlaying(
@@ -68,27 +84,55 @@ data class NowPlaying(
     val repeat: RepeatMode?,
     val actions: List<PlayerAction>,
     val remote: PlayerRemote,
+    val source: PlayerSource = PlayerSource.Session,
 ) {
     fun positionAt(elapsed: Long): Long {
         val moved = if (playing) ((elapsed - updatedAt).coerceAtLeast(0) * speed).toLong() else 0
         val current = (position + moved).coerceAtLeast(0)
         return if (duration > 0) current.coerceAtMost(duration) else current
     }
+
+    companion object {
+        /** With nothing but the texts. */
+        fun idle(source: PlayerSource, packageName: String, app: String, title: String, artist: String, art: Bitmap?, remote: PlayerRemote) = NowPlaying(
+            packageName, app, title, artist, art,
+            playing = false, position = 0, updatedAt = 0, speed = 0f, duration = 0, canSeek = false,
+            // A player that is not there keeps the look of the others.
+            previous = Skip.Track.takeIf { source == PlayerSource.None }, next = Skip.Track.takeIf { source == PlayerSource.None },
+            shuffle = null, repeat = null, actions = emptyList(), remote = remote, source = source,
+        )
+    }
 }
 
-/** [current] is the one to show alone. [apps] has one element for each app, in the order they appeared. */
-data class Players(val current: NowPlaying? = null, val apps: List<NowPlaying> = emptyList())
+/**
+ * [current] is the app to show alone, among those that are running. [apps] has one element for each
+ * app, in the order they appeared, with the ones that can start again. [latest] is the last one heard.
+ */
+data class Players(val current: NowPlaying? = null, val apps: List<NowPlaying> = emptyList(), val latest: String? = null)
+
+/** Commands of a player. Those that an app does not offer do nothing. */
+interface PlayerRemote {
+    fun toggle(playing: Boolean) = Unit
+    fun seek(position: Long) = Unit
+    fun shuffle(on: Boolean) = Unit
+    fun repeat(mode: RepeatMode) = Unit
+    fun previous(skip: Skip) = Unit
+    fun next(skip: Skip) = Unit
+    fun open(context: Context) = Unit
+
+    object None : PlayerRemote
+}
 
 /** Sends the commands to the app through its own media session. */
-class PlayerRemote(private val controller: MediaControllerCompat) {
+private class SessionRemote(private val controller: MediaControllerCompat) : PlayerRemote {
     private val transport get() = controller.transportControls
 
-    fun toggle(playing: Boolean) = if (playing) transport.pause() else transport.play()
-    fun seek(position: Long) = transport.seekTo(position)
-    fun shuffle(on: Boolean) =
+    override fun toggle(playing: Boolean) = if (playing) transport.pause() else transport.play()
+    override fun seek(position: Long) = transport.seekTo(position)
+    override fun shuffle(on: Boolean) =
         transport.setShuffleMode(if (on) PlaybackStateCompat.SHUFFLE_MODE_ALL else PlaybackStateCompat.SHUFFLE_MODE_NONE)
 
-    fun repeat(mode: RepeatMode) = transport.setRepeatMode(
+    override fun repeat(mode: RepeatMode) = transport.setRepeatMode(
         when (mode) {
             RepeatMode.Off -> PlaybackStateCompat.REPEAT_MODE_NONE
             RepeatMode.All -> PlaybackStateCompat.REPEAT_MODE_ALL
@@ -96,10 +140,10 @@ class PlayerRemote(private val controller: MediaControllerCompat) {
         },
     )
 
-    fun previous(skip: Skip) = if (skip == Skip.Track) transport.skipToPrevious() else transport.rewind()
-    fun next(skip: Skip) = if (skip == Skip.Track) transport.skipToNext() else transport.fastForward()
+    override fun previous(skip: Skip) = if (skip == Skip.Track) transport.skipToPrevious() else transport.rewind()
+    override fun next(skip: Skip) = if (skip == Skip.Track) transport.skipToNext() else transport.fastForward()
 
-    fun open(context: Context) {
+    override fun open(context: Context) {
         val opened = controller.sessionActivity?.let { SystemIntents.open(context, it) } ?: false
         if (!opened) context.packageManager.getLaunchIntentForPackage(controller.packageName)?.let { SystemIntents.start(context, it) }
     }
@@ -107,27 +151,53 @@ class PlayerRemote(private val controller: MediaControllerCompat) {
 
 /** Follows the media sessions of every app, only while somebody is looking at them. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class NowPlayingMonitor(private val context: Context, scope: CoroutineScope, private val access: NotificationAccess) {
+class NowPlayingMonitor(private val context: Context, private val scope: CoroutineScope, private val access: NotificationAccess) {
     private val manager = context.getSystemService(MediaSessionManager::class.java)
     private val icons = mutableMapOf<String, ImageBitmap?>()
 
-    val players: StateFlow<Players> = access.granted
-        .flatMapLatest { granted -> if (granted) sessions() else flowOf(Players()) }
-        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Players())
+    private val starter = PlayerStarter(context, access)
+    private val history = PlayerHistory(context, scope)
+    private val requested = MutableStateFlow<String?>(null)
+    private var start: Job? = null
+    private var inFront = false
 
-    /** Asks the last player to start again, as a headset button would. */
-    fun resume() {
-        val audio = context.getSystemService(AudioManager::class.java)
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY))
+    /** Null until the first reading. */
+    val players: StateFlow<Players?> = access.granted
+        .flatMapLatest { granted -> if (granted) sessions() else flowOf(Players()) }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The app that has been asked to play and has not started yet. */
+    val starting: StateFlow<String?> = requested.asStateFlow()
+
+    private fun resume(packageName: String) {
+        start?.cancel()
+        inFront = true
+        start = scope.launch {
+            requested.value = packageName
+            try {
+                val started = starter.start(packageName) { patience ->
+                    withTimeoutOrNull(patience) { players.first { it?.apps?.any { app -> app.packageName == packageName && app.playing } == true } } != null
+                }
+                // An app that wants to be opened first, unless the user has gone elsewhere.
+                if (!started && inFront) starter.open(packageName)
+            } finally {
+                if (requested.value == packageName) requested.value = null
+            }
+        }
     }
+
+    /** The Home is no longer visible: from now on nothing may open by itself. */
+    fun leave() {
+        inFront = false
+    }
+
+    fun forget() = history.clear()
 
     /** Session with its last known contents: reading them again crosses the process every time. */
     private inner class Tracked(framework: MediaController, val onChange: () -> Unit, val load: (Tracked, Uri) -> Unit) :
         MediaControllerCompat.Callback() {
         val controller = MediaControllerCompat(context, MediaSessionCompat.Token.fromToken(framework.sessionToken))
-        val app = context.packageManager.runCatching { getApplicationInfo(framework.packageName, 0).loadLabel(this).toString() }
-            .getOrDefault(framework.packageName)
+        val app = label(framework.packageName)
         var playback: PlaybackStateCompat? = controller.playbackState
         var metadata: MediaMetadataCompat? = controller.metadata
         var art: Bitmap? = null
@@ -158,6 +228,7 @@ class NowPlayingMonitor(private val context: Context, scope: CoroutineScope, pri
             onChange()
         }
 
+        fun track() = describe(this).let { PlayedTrack(it.packageName, it.title, it.artist) }
         override fun onSessionReady() = onChange()
         override fun onShuffleModeChanged(shuffleMode: Int) = onChange()
         override fun onRepeatModeChanged(repeatMode: Int) = onChange()
@@ -169,6 +240,11 @@ class NowPlayingMonitor(private val context: Context, scope: CoroutineScope, pri
         var current: MediaSession.Token? = null
         // The system puts the last used first: here nobody changes place while the user scrolls.
         val order = mutableListOf<String>()
+        history.load()
+        val (resumable, installed) = withContext(Dispatchers.IO) {
+            val all = starter.resumable()
+            all to all.filter(starter::isMusicPlayer).sortedBy { label(it).lowercase() }
+        }
 
         fun publish() {
             // Whoever is playing, then the one shown until now, then the most recent according to the system.
@@ -178,10 +254,15 @@ class NowPlayingMonitor(private val context: Context, scope: CoroutineScope, pri
             current = chosen?.key
             val byApp = tracked.values.filter { it.shown }.groupBy { it.controller.packageName }
                 .mapValues { (_, sessions) -> sessions.firstOrNull { it === chosen?.value } ?: sessions.firstOrNull { it.playing } ?: sessions.first() }
-            order.retainAll(byApp.keys)
-            order += byApp.keys - order.toSet()
-            val apps = order.map { describe(byApp.getValue(it)) }
-            trySend(Players(apps.firstOrNull { it.packageName == chosen?.value?.controller?.packageName }, apps))
+            byApp.values.filter { it.playing && it.controller.packageName in resumable }.forEach { history.record(it.track(), it.art) }
+            // Those that were playing come before the ones that are only installed.
+            val resting = (history.tracks.map { it.packageName }.filter { it in resumable } + installed).distinct() - byApp.keys
+            val shown = byApp.keys + resting.take((MAX_APPS - byApp.size).coerceAtLeast(0))
+            order.retainAll(shown)
+            order += shown - order.toSet()
+            val apps = order.map { name -> byApp[name]?.let(::describe) ?: rest(name) }
+            val playing = apps.firstOrNull { it.packageName == chosen?.value?.controller?.packageName }
+            trySend(Players(playing, apps, playing?.packageName ?: history.tracks.firstOrNull()?.packageName))
         }
 
         fun load(target: Tracked, uri: Uri) {
@@ -225,6 +306,26 @@ class NowPlayingMonitor(private val context: Context, scope: CoroutineScope, pri
             tracked.values.forEach { it.release() }
         }
     }.conflate()
+
+    private fun label(packageName: String) = context.packageManager
+        .runCatching { getApplicationInfo(packageName, 0).loadLabel(this).toString() }.getOrDefault(packageName)
+
+    /** App without a session, with the last track that was heard from it. */
+    private fun rest(packageName: String): NowPlaying {
+        val app = label(packageName)
+        val last = history.tracks.firstOrNull { it.packageName == packageName }
+        val remote = object : PlayerRemote {
+            override fun toggle(playing: Boolean) = resume(packageName)
+            override fun open(context: Context) = starter.open(packageName)
+        }
+        return NowPlaying.idle(
+            PlayerSource.Resting, packageName, app,
+            title = last?.title ?: app,
+            artist = last?.artist ?: context.getString(R.string.player_ready),
+            art = history.cover(packageName),
+            remote = remote,
+        )
+    }
 
     private fun describe(session: Tracked): NowPlaying {
         val controller = session.controller
@@ -272,7 +373,7 @@ class NowPlayingMonitor(private val context: Context, scope: CoroutineScope, pri
                 else -> null
             },
             actions = custom,
-            remote = PlayerRemote(controller),
+            remote = SessionRemote(controller),
         )
     }
 
@@ -285,6 +386,7 @@ class NowPlayingMonitor(private val context: Context, scope: CoroutineScope, pri
 
     private companion object {
         const val MAX_ART = 640
+        const val MAX_APPS = 5
         const val ICON_SIZE = 96
         val PLAYING = setOf(
             PlaybackStateCompat.STATE_PLAYING,
