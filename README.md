@@ -90,13 +90,13 @@ And no permission is needed for this, but it's worth saying: like any launcher, 
 
 ### Notification access
 
-Android only has one switch for this, and it's a broad one: an app that has it *can* read all your notifications. This is what FlowLauncher does with it:
+This is a broad access: an app that has it *can* read your notifications. This is what FlowLauncher does with it:
 
 - It checks whether a notification carries media controls, to know which apps are players.
 - It reads the notifications of clock apps, to show your running timers and stopwatches. The text of all the others is left alone.
 - It reads what those players are playing (title, artist, cover) and remembers the last track of up to 8 of them, so the widget can show it and start it again when the app is closed.
 
-Those last tracks are the only thing saved. They stay on your phone, outside any backup, and you can wipe them from the launcher's settings with *Reset → Recent apps*. Without the internet permission, nothing can leave from here.
+Of all this, those last tracks are the only thing saved. They stay on your phone, outside any backup, and you can wipe them from the launcher's settings with *Reset → Recent apps*. Without the internet permission, nothing can leave from here.
 
 If you don't grant the access, everything else works the same. And you don't have to take my word for it: it's all in [`NotificationAccess.kt`](src/app/src/main/java/dev/noyzone99/flowlauncher/platform/NotificationAccess.kt) and [`PlayerHistory.kt`](src/app/src/main/java/dev/noyzone99/flowlauncher/platform/PlayerHistory.kt).
 
