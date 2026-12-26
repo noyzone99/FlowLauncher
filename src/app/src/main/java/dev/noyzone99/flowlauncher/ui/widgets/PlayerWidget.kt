@@ -155,7 +155,7 @@ fun PlayerWidget(style: PlayerStyle, interactive: Boolean, modifier: Modifier = 
     when {
         !style.separate && current != null -> PlayerCard(current, style, interactive, modifier)
         players.apps.isEmpty() -> PlayerCard(emptyPlayer(), style, interactive = false, modifier)
-        players.apps.size == 1 -> PlayerCard(players.apps.single(), style, interactive, modifier, badge = true)
+        players.apps.size == 1 -> PlayerCard(players.apps.single(), style, interactive, modifier)
         else -> PlayerPager(players, style, interactive, modifier)
     }
 }
@@ -207,21 +207,19 @@ private fun PlayerPager(players: Players, style: PlayerStyle, interactive: Boole
             pageSpacing = 8.dp,
             key = { apps[it].packageName },
             userScrollEnabled = interactive,
-        ) { page -> PlayerCard(apps[page], style, interactive, badge = true) }
+        ) { page -> PlayerCard(apps[page], style, interactive) }
         PageDots(apps.size, { pager.currentPage + pager.currentPageOffsetFraction }, LocalWallpaperPalette.current.content, Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
-/** What is shown depends on the size of the card. The [badge] tells which app it belongs to. */
+/** What is shown depends on the size of the card. A badge on the cover tells which app it belongs to. */
 @Composable
-private fun PlayerCard(media: NowPlaying, style: PlayerStyle, interactive: Boolean, modifier: Modifier = Modifier, badge: Boolean = false) {
+private fun PlayerCard(media: NowPlaying, style: PlayerStyle, interactive: Boolean, modifier: Modifier = Modifier) {
     val services = LocalServices.current
     val context = LocalContext.current
     val granted by services.notifications.granted.collectAsStateWithLifecycle()
     val catalog = LocalCatalog.current
-    val app = remember(catalog, media.packageName, badge) {
-        if (badge) catalog.apps.firstOrNull { it.key.packageName == media.packageName } else null
-    }
+    val app = remember(catalog, media.packageName) { catalog.apps.firstOrNull { it.key.packageName == media.packageName } }
     val art = media.art
     val overArt = style.backdrop == PlayerBackdrop.Artwork && art != null
     val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
