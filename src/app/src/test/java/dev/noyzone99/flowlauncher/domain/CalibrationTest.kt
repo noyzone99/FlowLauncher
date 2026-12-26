@@ -49,6 +49,24 @@ class CalibrationTest {
     }
 
     @Test
+    fun onlyTheRepeatedGesturesChangeAKnownProfile() {
+        val current = Calibration.learn(samples(), 412f, 915f, 2.6f)!!
+        val none = Calibration.learn(emptyMap(), 412f, 915f, 2.6f, current)
+        assertEquals(current, none)
+        val wider = samples(1.5f).filterKeys { it == CalibrationGesture.Turn }
+        val turned = Calibration.learn(wider, 412f, 915f, 2.6f, current)!!
+        assertTrue(turned.turnTravel > current.turnTravel)
+        assertTrue(turned.areaRadius > current.areaRadius)
+        assertEquals(current.stroke, turned.stroke, 0.01f)
+        assertEquals(current.tapSlop, turned.tapSlop, 0.01f)
+        assertEquals(current.radialRatio, turned.radialRatio, 0.01f)
+        val shorter = Calibration.learn(samples(0.6f).filterKeys { it == CalibrationGesture.Outward }, 412f, 915f, 2.6f, current)!!
+        assertTrue(shorter.stroke < current.stroke)
+        assertEquals(current.areaRadius, shorter.areaRadius, 0.01f)
+        assertEquals(current.turnTravel, shorter.turnTravel, 0.01f)
+    }
+
+    @Test
     fun densityOfPointsDoesNotWeighOnTheMean() {
         val slow = sample(60f, -45f, 160f, -45f, steps = 200)
         val fast = sample(60f, -45f, 260f, -45f, steps = 5)

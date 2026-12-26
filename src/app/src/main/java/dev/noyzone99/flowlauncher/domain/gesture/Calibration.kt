@@ -53,19 +53,26 @@ object Calibration {
         )
     }
 
-    /** Builds a profile from the mean of each gesture, or null while one of them is missing. */
+    /**
+     * Builds a profile from the mean of each gesture. The missing ones keep what [current] knows about
+     * them, and without it there is no profile.
+     */
     fun learn(
         samples: Map<CalibrationGesture, List<GestureSample>>,
         width: Float,
         height: Float,
         density: Float,
+        current: GestureProfile? = null,
     ): GestureProfile? {
-        val outward = mean(CalibrationGesture.Outward, samples) ?: return null
-        val inward = mean(CalibrationGesture.Inward, samples) ?: return null
-        val turn = mean(CalibrationGesture.Turn, samples) ?: return null
-        val tap = mean(CalibrationGesture.Tap, samples) ?: return null
+        val outward = mean(CalibrationGesture.Outward, samples)
+        val inward = mean(CalibrationGesture.Inward, samples)
+        val turn = mean(CalibrationGesture.Turn, samples)
+        val tap = mean(CalibrationGesture.Tap, samples)
+        if (outward == null || inward == null || turn == null || tap == null) {
+            return current?.adaptedTo(width, height, density)?.updated(outward, inward, turn, tap)?.adaptedTo(width, height, density)
+        }
 
-        val stroke = maxOf(14f, minOf(outward.radial, -inward.radial) * 0.72f)
+        val stroke = maxOf(14f, minOf(outward.radial, -inward.radial) * STROKE_SHARE)
         val reach = maxOf(outward.maxRadius, inward.maxRadius, turn.maxRadius, tap.maxRadius)
         val purity = minOf(
             outward.radial / maxOf(1f, outward.tangent),
@@ -75,14 +82,37 @@ object Calibration {
         return GestureProfile(
             areaRadius = ceil(reach + maxOf(12f, stroke * 0.24f)),
             stroke = stroke,
-            turnTravel = maxOf(28f, turn.tangent * 0.80f),
-            angleLow = floor(turn.angleLow - 3f),
-            angleHigh = ceil(turn.angleHigh + 3f),
-            intent = (stroke * 0.13f).coerceIn(5f, 12f),
-            tapSlop = (tap.jitter + 5f).coerceIn(6f, 14f),
+            turnTravel = travel(turn),
+            angleLow = low(turn),
+            angleHigh = high(turn),
+            intent = intent(stroke),
+            tapSlop = slop(tap),
             radialRatio = minOf(purity * 0.87f, 1.28f + drift * 0.55f).coerceIn(1.08f, 1.75f),
             density = density,
         ).adaptedTo(width, height, density)
+    }
+
+    private const val STROKE_SHARE = 0.72f
+    private fun travel(turn: GestureSample) = maxOf(28f, turn.tangent * 0.80f)
+    private fun low(turn: GestureSample) = floor(turn.angleLow - 3f)
+    private fun high(turn: GestureSample) = ceil(turn.angleHigh + 3f)
+    private fun intent(stroke: Float) = (stroke * 0.13f).coerceIn(5f, 12f)
+    private fun slop(tap: GestureSample) = (tap.jitter + 5f).coerceIn(6f, 14f)
+
+    /** The new gestures replace their own part, without taking away the room that the others need. */
+    private fun GestureProfile.updated(outward: GestureSample?, inward: GestureSample?, turn: GestureSample?, tap: GestureSample?): GestureProfile {
+        val strokes = listOfNotNull(outward?.radial, inward?.radial?.let { -it }).map { it * STROKE_SHARE }
+        val newStroke = if (strokes.isEmpty()) stroke else maxOf(14f, if (strokes.size == 2) strokes.min() else minOf(strokes.single(), stroke))
+        val reach = listOfNotNull(outward, inward, turn, tap).maxOfOrNull { it.maxRadius }?.let { ceil(it + maxOf(12f, newStroke * 0.24f)) }
+        return copy(
+            areaRadius = maxOf(areaRadius, reach ?: 0f),
+            stroke = newStroke,
+            turnTravel = turn?.let(::travel) ?: turnTravel,
+            angleLow = turn?.let(::low) ?: angleLow,
+            angleHigh = turn?.let(::high) ?: angleHigh,
+            intent = if (strokes.isEmpty()) intent else intent(newStroke),
+            tapSlop = tap?.let(::slop) ?: tapSlop,
+        )
     }
 
     /** Mean distance from the corner of the arcs traced with the thumb stretched, or null without any. */
