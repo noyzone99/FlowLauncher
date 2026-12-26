@@ -92,7 +92,7 @@ The project is set up *not* to download SDK components on its own, so install th
 The Gradle project lives in the `src` folder.
 
 ```bash
-git clone https://github.com/<user>/FlowLauncher.git
+git clone https://github.com/noyzone99/FlowLauncher.git
 cd FlowLauncher/src
 ./gradlew assembleDebug
 ```
