@@ -38,6 +38,14 @@ class TreeEditorTest {
     }
 
     @Test
+    fun `an app goes into a new folder that takes its place`() {
+        val (a, b, c) = listOf("a", "b", "c").map(::app)
+        val result = editor.apply(listOf(a, b, c), emptyList(), NodeEdit.Wrap(b.key))
+        assertEquals(listOf(a, Folder("new", "Folder", listOf(b)), c), result)
+        assertNull(editor.apply(result!!, emptyList(), NodeEdit.Wrap("folder:new")))
+    }
+
+    @Test
     fun `replacing with an app of the same level is refused`() {
         val (a, b) = listOf("a", "b").map(::app)
         assertNull(editor.apply(listOf(a, b), emptyList(), NodeEdit.Replace(a.key, b)))

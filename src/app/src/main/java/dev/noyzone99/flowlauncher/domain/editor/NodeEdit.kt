@@ -17,6 +17,11 @@ sealed interface NodeEdit {
     data class MoveOut(val key: String) : NodeEdit
     data class Remove(val key: String) : NodeEdit
     data class Add(val nodes: List<LauncherNode>) : NodeEdit
+    /** Puts an app in a new folder that takes its place. */
+    data class Wrap(val key: String) : NodeEdit
+
+    /** Takes an element of a folder to the first level, in place of [swap] when it is full. */
+    data class Extract(val key: String, val swap: String? = null) : NodeEdit
     data class Replace(val key: String, val node: LauncherNode) : NodeEdit
 }
 
@@ -34,6 +39,11 @@ class TreeEditor(
             is NodeEdit.Merge ->
                 NodeTree.merge(level, level.indexOfKey(edit.source), level.indexOfKey(edit.target), limits.nested, newFolder)
             is NodeEdit.MoveOut -> return NodeTree.moveOut(roots, path, level.indexOfKey(edit.key), limits)
+            is NodeEdit.Extract -> {
+                val room = if (edit.swap == null) roots.withRoom(limits.root) else roots
+                return NodeTree.extract(room, path, edit.key, limits, edit.swap)
+            }
+            is NodeEdit.Wrap -> NodeTree.wrap(level, edit.key, newFolder)
             is NodeEdit.Remove -> level.filter { it.key != edit.key }.takeIf { it.size < level.size }
             is NodeEdit.Add -> edit.nodes.fold(level as List<LauncherNode>?) { current, node ->
                 current?.let { NodeTree.add(it.withRoom(limit), node, limit) }

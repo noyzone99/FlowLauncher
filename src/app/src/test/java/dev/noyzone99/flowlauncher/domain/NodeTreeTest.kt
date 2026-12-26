@@ -4,6 +4,8 @@ import dev.noyzone99.flowlauncher.domain.model.AppKey
 import dev.noyzone99.flowlauncher.domain.model.AppShortcut
 import dev.noyzone99.flowlauncher.domain.model.Folder
 import dev.noyzone99.flowlauncher.domain.model.LauncherConfig
+import dev.noyzone99.flowlauncher.domain.model.LauncherNode
+import dev.noyzone99.flowlauncher.domain.model.MAX_FAVORITES
 import dev.noyzone99.flowlauncher.domain.model.MAX_FLOW_SIBLINGS
 import dev.noyzone99.flowlauncher.domain.model.NodeTree
 import dev.noyzone99.flowlauncher.domain.model.TreeLimits
@@ -71,6 +73,45 @@ class NodeTreeTest {
         assertEquals(6, NodeTree.sanitize(broken, TreeLimits.Flow).size)
         val clean = NodeTree.sanitize(listOf(folder("f", app("x"), app("x"), folder("f"))), TreeLimits.Flow)
         assertEquals(listOf(folder("f", app("x"))), clean)
+    }
+
+    @Test
+    fun foldersThatAreTooLargeSpillIntoANestedOne() {
+        val clean = NodeTree.sanitize(listOf(Folder("f", "Big", apps(20))), TreeLimits.Home)
+        val first = clean.single() as Folder
+        assertEquals(MAX_FAVORITES, first.children.size)
+        val second = first.children.last() as Folder
+        assertEquals("Big", second.name)
+        assertEquals(MAX_FAVORITES, second.children.size)
+        fun all(level: List<LauncherNode>): List<LauncherNode> = level.flatMap { if (it is Folder) all(it.children) else listOf(it) }
+        assertEquals(apps(20), all(clean))
+        assertEquals(clean, NodeTree.sanitize(clean, TreeLimits.Home))
+    }
+
+    @Test
+    fun extractingReachesTheHomeFromAnyDepth() {
+        val roots = listOf(folder("a", folder("b", app("x"), app("y"))), app("y"))
+        assertEquals(
+            listOf(folder("a", folder("b", app("y"))), app("y"), app("x")),
+            NodeTree.extract(roots, listOf("a", "b"), app("x").key, TreeLimits.Home, null),
+        )
+        // Already there: it only leaves the folder.
+        assertEquals(
+            listOf(folder("a", folder("b", app("x"))), app("y")),
+            NodeTree.extract(roots, listOf("a", "b"), app("y").key, TreeLimits.Home, null),
+        )
+    }
+
+    @Test
+    fun extractingOnAFullHomeSwapsThePlaces() {
+        val full = listOf(folder("f", app("x"), app("z"))) + apps(MAX_FAVORITES - 1)
+        val limits = TreeLimits.Home
+        assertNull(NodeTree.extract(full, listOf("f"), app("x").key, limits, null))
+        assertNull(NodeTree.extract(full, listOf("f"), app("x").key, limits, folder("f").key))
+        val swapped = NodeTree.extract(full, listOf("f"), app("x").key, limits, app("app2").key)!!
+        assertEquals(folder("f", app("app2"), app("z")), swapped.first())
+        assertEquals(app("x"), swapped[3])
+        assertEquals(MAX_FAVORITES, swapped.size)
     }
 
     @Test

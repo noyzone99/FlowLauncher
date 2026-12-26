@@ -5,6 +5,7 @@ import dev.noyzone99.flowlauncher.domain.widget.ClockStyle
 import dev.noyzone99.flowlauncher.domain.widget.PlayerStyle
 import dev.noyzone99.flowlauncher.domain.widget.WidgetGrid
 import dev.noyzone99.flowlauncher.domain.widget.WidgetPlacement
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 const val CONFIG_SCHEMA_VERSION = 1
@@ -19,9 +20,19 @@ enum class ThemeMode { System, Light, Dark }
 @Serializable
 enum class Accent { Dynamic, Sage, Ocean, Lagoon, Lavender, Orchid, Coral, Amber, Graphite }
 
-/** How the folders of the Home open: a panel with a grid, or arcs around the corner of the hand. */
+/** How the folders of the Home open: a panel with a grid, or a triangle in the corner of the hand. */
 @Serializable
-enum class FolderView { Panel, Fan }
+enum class FolderView {
+    Panel,
+
+    // Name of the view it has replaced, still in the stored configurations.
+    @SerialName("Fan")
+    Triangle,
+}
+
+/** What is behind the Flow and the app list: the color of the theme, or the wallpaper through it. */
+@Serializable
+enum class Backdrop { Solid, Translucent }
 
 @Serializable
 data class HomeConfiguration(
@@ -37,6 +48,7 @@ data class LauncherPreferences(
     val accent: Accent = Accent.Dynamic,
     val themedIcons: Boolean = false,
     val folderView: FolderView = FolderView.Panel,
+    val backdrop: Backdrop = Backdrop.Solid,
     val alphabetIndex: Boolean = true,
     val keyboardOnSwipe: Boolean = false,
     val haptics: Boolean = true,
@@ -66,7 +78,7 @@ data class LauncherConfig(
             favorites = NodeTree.sanitize(home.favorites, TreeLimits.Home),
             parkedFolders = NodeTree.sanitize(
                 home.parkedFolders,
-                TreeLimits(Int.MAX_VALUE, Int.MAX_VALUE),
+                TreeLimits.Home.copy(root = Int.MAX_VALUE),
             ).filterIsInstance<Folder>().filter { parked -> home.favorites.none { it.key == parked.key } },
         ),
         flow = NodeTree.sanitize(flow, TreeLimits.Flow),

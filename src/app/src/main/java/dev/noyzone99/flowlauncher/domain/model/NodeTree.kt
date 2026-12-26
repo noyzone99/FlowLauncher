@@ -5,12 +5,12 @@ const val MAX_FLOW_SIBLINGS = 6
 const val MAX_RECENTS = 5
 const val MAX_FOLDER_NAME = 24
 
-/** Capacity of a tree. Home folders are unbounded, every Flow level holds six elements. */
+/** Capacity of a tree. A folder of the Home holds as much as the Home itself, every Flow level six elements. */
 data class TreeLimits(val root: Int, val nested: Int) {
     fun at(depth: Int) = if (depth == 0) root else nested
 
     companion object {
-        val Home = TreeLimits(root = MAX_FAVORITES, nested = Int.MAX_VALUE)
+        val Home = TreeLimits(root = MAX_FAVORITES, nested = MAX_FAVORITES)
         val Flow = TreeLimits(root = MAX_FLOW_SIBLINGS, nested = MAX_FLOW_SIBLINGS)
     }
 }
@@ -125,6 +125,30 @@ object NodeTree {
         }
     }
 
+    /**
+     * Takes an element from any depth straight to the first level. When there is no room, [swap] is
+     * the element of the first level that leaves its place to it and goes where it was.
+     */
+    fun extract(roots: List<LauncherNode>, path: List<String>, key: String, limits: TreeLimits, swap: String?): List<LauncherNode>? {
+        if (path.isEmpty()) return null
+        val item = childrenAt(roots, path)?.firstOrNull { it.key == key } ?: return null
+        val present = roots.any { it.key == key }
+        if (present || swap == null) {
+            if (!present && roots.size >= limits.root) return null
+            val without = update(roots, path) { level -> level.filter { it.key != key } }
+            return if (present) without else without + item
+        }
+        val leaving = roots.firstOrNull { it.key == swap }?.takeIf { it !is Folder || it.id != path.first() } ?: return null
+        return update(roots, path) { level ->
+            if (level.any { it.key == swap }) level.filter { it.key != key } else level.map { if (it.key == key) leaving else it }
+        }.map { if (it.key == swap) item else it }
+    }
+
+    /** Puts an app alone in a new folder, in the same place. */
+    fun wrap(level: List<LauncherNode>, key: String, newFolder: (List<LauncherNode>) -> Folder): List<LauncherNode>? =
+        if (level.none { it is AppShortcut && it.key == key }) null
+        else level.map { if (it.key == key) newFolder(listOf(it)) else it }
+
     /** Hides unavailable apps while preserving the stored structure around them. */
     fun visible(level: List<LauncherNode>, isAvailable: (AppKey) -> Boolean): List<LauncherNode> =
         level.mapNotNull { node ->
@@ -134,7 +158,10 @@ object NodeTree {
             }
         }
 
-    /** Repairs a stored tree: capacity, duplicated siblings, blank names and repeated folder ids. */
+    /**
+     * Repairs a stored tree: capacity, duplicated siblings, blank names and repeated folder ids. What
+     * no longer fits in a folder goes to a folder inside it, so nothing is lost.
+     */
     fun sanitize(roots: List<LauncherNode>, limits: TreeLimits, fallbackName: String = "Folder"): List<LauncherNode> {
         val usedIds = mutableSetOf<String>()
 
@@ -147,10 +174,14 @@ object NodeTree {
                         if (node.id.isBlank() || !usedIds.add(node.id)) {
                             null
                         } else {
-                            node.copy(
-                                name = node.name.trim().take(MAX_FOLDER_NAME).ifEmpty { fallbackName },
-                                children = clean(node.children, depth + 1),
-                            )
+                            val name = node.name.trim().take(MAX_FOLDER_NAME).ifEmpty { fallbackName }
+                            val limit = limits.at(depth + 1)
+                            val children = if (node.children.size <= limit) {
+                                node.children
+                            } else {
+                                node.children.take(limit - 1) + Folder("${node.id}+", name, node.children.drop(limit - 1))
+                            }
+                            node.copy(name = name, children = clean(children, depth + 1))
                         }
                 }
             }.take(limits.at(depth))
