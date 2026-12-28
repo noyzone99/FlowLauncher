@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -52,6 +54,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -63,6 +67,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -502,21 +507,34 @@ private fun EditableNode(
         }
         AnimatedVisibility(
             visible = editing && !dragging && actions.onRemove != null,
-            modifier = Modifier.align(Alignment.TopStart).absoluteOffset((itemWidth - iconSize) / 2 - 17.dp, (-17).dp),
+            modifier = Modifier.align(Alignment.TopStart).absoluteOffset((itemWidth - iconSize) / 2 - 22.dp, (-22).dp),
             enter = scaleIn(motion.fastSpatialSpec()),
             exit = scaleOut(motion.fastEffectsSpec()),
         ) {
-            // Small badge with a comfortable touch area.
-            Box(
-                Modifier.size(38.dp).clip(CircleShape).clickable(onClickLabel = remove) { actions.onRemove?.invoke(node) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Rounded.Remove,
-                    contentDescription = remove,
-                    modifier = Modifier.size(22.dp).background(colors.secondaryContainer, CircleShape).border(1.5.dp, colors.surface, CircleShape),
-                    tint = colors.onSecondaryContainer,
-                )
+            // Small badge whose touch area grows outwards: the default one would take a quarter of the
+            // icon, where nothing could be held or dragged.
+            val configuration = LocalViewConfiguration.current
+            val exact = remember(configuration) {
+                object : ViewConfiguration by configuration {
+                    override val minimumTouchTargetSize = DpSize.Zero
+                }
+            }
+            CompositionLocalProvider(LocalViewConfiguration provides exact) {
+                Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = remove) { actions.onRemove?.invoke(node) },
+                    contentAlignment = Alignment.BottomEnd,
+                ) {
+                    Icon(
+                        Icons.Rounded.Remove,
+                        contentDescription = remove,
+                        modifier = Modifier
+                            .padding(1.dp)
+                            .size(22.dp)
+                            .background(colors.secondaryContainer, CircleShape)
+                            .border(1.5.dp, colors.surface, CircleShape),
+                        tint = colors.onSecondaryContainer,
+                    )
+                }
             }
         }
     }
