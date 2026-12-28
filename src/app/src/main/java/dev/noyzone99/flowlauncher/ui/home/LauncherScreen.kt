@@ -811,6 +811,8 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                 host = services.widgets,
                 cells = cells,
                 builtIn = BuiltInWidget.entries.filter { widget -> config.widgets.none { it.builtIn == widget } },
+                clock = config.clock,
+                player = config.player,
                 onDismiss = { pickingWidget = false },
                 onBuiltIn = { widget ->
                     val updated = WidgetGrid.add(config.widgets, widget.initial)

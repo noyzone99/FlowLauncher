@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -19,8 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -28,31 +27,41 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.data.normalizedForSearch
 import dev.noyzone99.flowlauncher.domain.widget.BuiltInWidget
+import dev.noyzone99.flowlauncher.domain.widget.ClockStyle
+import dev.noyzone99.flowlauncher.domain.widget.PlayerStyle
 import dev.noyzone99.flowlauncher.platform.WidgetHost
 import dev.noyzone99.flowlauncher.platform.WidgetProvider
 import dev.noyzone99.flowlauncher.ui.common.SearchField
+import dev.noyzone99.flowlauncher.ui.theme.LocalWallpaperPalette
+import dev.noyzone99.flowlauncher.ui.theme.WallpaperPalette
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -65,6 +74,8 @@ fun WidgetPicker(
     host: WidgetHost,
     cells: WidgetCells,
     builtIn: List<BuiltInWidget>,
+    clock: ClockStyle,
+    player: PlayerStyle,
     onDismiss: () -> Unit,
     onBuiltIn: (BuiltInWidget) -> Unit,
     onPick: (WidgetProvider) -> Unit,
@@ -102,7 +113,7 @@ fun WidgetPicker(
                     items(ours, key = { it.name }) { widget ->
                         val size = widget.initial
                         WidgetCard(stringResource(widget.label), stringResource(R.string.app_name), size.w, size.h, stringResource(widget.description), { finish { onBuiltIn(widget) } }) {
-                            Icon(widget.icon, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
+                            BuiltInPreview(widget, clock, player)
                         }
                     }
                     items(shown, key = { "${it.info.provider.flattenToString()}#${it.info.profile.hashCode()}" }) { provider ->
@@ -156,6 +167,26 @@ private fun WidgetCard(
     }
 }
 
+/** The widget itself in miniature, with the style it will have: only the colors suit the card instead of the wallpaper. */
+@Composable
+private fun BuiltInPreview(widget: BuiltInWidget, clock: ClockStyle, player: PlayerStyle) {
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current.density
+    Box(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(density * MINIATURE, fontScale = 1f),
+            LocalWallpaperPalette provides WallpaperPalette(colors.onSurface, colors.primary, Color.Transparent),
+        ) {
+            when (widget) {
+                BuiltInWidget.Clock -> ClockWidget(clock, interactive = false)
+                BuiltInWidget.Player -> PlayerSample(player)
+            }
+        }
+        // Over its buttons, so that every touch belongs to the card.
+        Box(Modifier.matchParentSize().pointerInput(Unit) { })
+    }
+}
+
 @Composable
 private fun WidgetPreview(provider: WidgetProvider) {
     val context = LocalContext.current
@@ -181,12 +212,6 @@ private fun WidgetPreview(provider: WidgetProvider) {
     }
 }
 
-private val BuiltInWidget.icon
-    get() = when (this) {
-        BuiltInWidget.Clock -> Icons.Rounded.Schedule
-        BuiltInWidget.Player -> Icons.Rounded.MusicNote
-    }
-
 private val BuiltInWidget.description
     get() = when (this) {
         BuiltInWidget.Clock -> R.string.widget_clock_text
@@ -194,3 +219,6 @@ private val BuiltInWidget.description
     }
 
 private const val MAX_PREVIEW = 480f
+
+/** Scale of the previews of the launcher. */
+private const val MINIATURE = 0.5f

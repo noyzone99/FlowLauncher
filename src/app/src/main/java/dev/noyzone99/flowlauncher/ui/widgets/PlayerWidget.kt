@@ -160,6 +160,22 @@ fun PlayerWidget(style: PlayerStyle, interactive: Boolean, modifier: Modifier = 
     }
 }
 
+/** The player with an example track, whatever the device is playing and even without the access it needs. */
+@Composable
+fun PlayerSample(style: PlayerStyle, modifier: Modifier = Modifier) {
+    val title = stringResource(R.string.player_sample_title)
+    val artist = stringResource(R.string.player_sample_artist)
+    val media = remember(title, artist) {
+        NowPlaying(
+            packageName = "", app = "", title = title, artist = artist, art = null,
+            playing = true, position = 84_000, updatedAt = 0, speed = 0f, duration = 215_000, canSeek = true,
+            previous = Skip.Track, next = Skip.Track, shuffle = false, repeat = RepeatMode.Off,
+            actions = emptyMap(), remote = PlayerRemote.None,
+        )
+    }
+    PlayerCard(media, style, interactive = false, modifier, sample = true)
+}
+
 /** Same shape as the others, without anything to press. */
 @Composable
 private fun emptyPlayer(): NowPlaying {
@@ -214,7 +230,7 @@ private fun PlayerPager(players: Players, style: PlayerStyle, interactive: Boole
 
 /** What is shown depends on the size of the card. A badge on the cover tells which app it belongs to. */
 @Composable
-private fun PlayerCard(media: NowPlaying, style: PlayerStyle, interactive: Boolean, modifier: Modifier = Modifier) {
+private fun PlayerCard(media: NowPlaying, style: PlayerStyle, interactive: Boolean, modifier: Modifier = Modifier, sample: Boolean = false) {
     val services = LocalServices.current
     val context = LocalContext.current
     val granted by services.notifications.granted.collectAsStateWithLifecycle()
@@ -236,7 +252,7 @@ private fun PlayerCard(media: NowPlaying, style: PlayerStyle, interactive: Boole
         }
         BoxWithConstraints(Modifier.fillMaxSize().then(open)) {
             when {
-                !granted -> PlayerMessage(colors, maxWidth, maxHeight, stringResource(R.string.player_access), stringResource(R.string.allow)) {
+                !granted && !sample -> PlayerMessage(colors, maxWidth, maxHeight, stringResource(R.string.player_access), stringResource(R.string.allow)) {
                     SystemIntents.start(context, services.notifications.settings)
                 }
                 maxHeight < 112.dp -> MiniPlayer(media, app, style, colors, maxWidth)

@@ -208,6 +208,8 @@
     <string name="arcs_app">Blank app %1$d</string>
     <string name="arcs_app_reached">Blank app %1$d, reached</string>
     <string name="player_idle_text">Start something from any app</string>
+    <string name="player_sample_title">Track title</string>
+    <string name="player_sample_artist">Artist</string>
     <string name="clock_seconds">Seconds</string>
     <string name="clock_seconds_text">They may use a little more battery</string>
     <string name="player_favorite">Favorite</string>
