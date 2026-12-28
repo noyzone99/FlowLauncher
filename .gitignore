@@ -13,3 +13,7 @@ captures/
 # OS
 .DS_Store
 Thumbs.db
+
+# Local design notes: MVP spec and web prototype
+docs/FlowLauncher_MVP.md
+docs/FlowLauncher.html
