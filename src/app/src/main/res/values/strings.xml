@@ -225,7 +225,7 @@
     <string name="section_feedback">Feedback</string>
     <string name="section_system">System</string>
     <string name="set_default_home">Set as default</string>
-    <string name="set_default_home_text">FlowLauncher is not your default Home app yet</string>
+    <string name="set_default_home_text">%1$s is not your default Home app yet</string>
     <string name="settings_favorites">Favorites and folders</string>
     <string name="settings_folder_view">Folder view</string>
     <string name="folder_view_panel">Panel</string>
@@ -265,7 +265,6 @@
     <string name="settings_haptics_text">Light vibration on selections and confirmations</string>
     <string name="settings_android">Android settings</string>
     <string name="settings_default_home">Default Home app</string>
-    <string name="settings_default_home_text">FlowLauncher</string>
     <string name="settings_reset">Reset</string>
     <string name="settings_reset_text">Choose what to bring back to the initial state</string>
     <string name="reset_text">The selected settings go back to their initial state. No app is uninstalled. This can’t be undone.</string>
@@ -296,7 +295,7 @@
     <string name="wizard_practice_flow">Practice</string>
     <string name="wizard_practice_done">You opened %1$s: your gestures work</string>
     <string name="wizard_home_title">Make it your Home</string>
-    <string name="wizard_home_text">Set FlowLauncher as the default Home app to find it every time you go Home. You can change it at any time.</string>
+    <string name="wizard_home_text">Set %1$s as the default Home app to find it every time you go Home. You can change it at any time.</string>
     <string name="wizard_undo_last">Undo last</string>
     <string name="wizard_restart">Start over</string>
     <string name="wizard_samples">%1$d of %2$d</string>

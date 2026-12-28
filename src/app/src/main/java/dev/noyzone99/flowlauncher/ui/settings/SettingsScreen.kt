@@ -154,7 +154,7 @@ fun SettingsScreen(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)) {
             if (!isDefault) {
                 SettingsGroup(stringResource(R.string.section_start)) {
-                    link(Icons.Rounded.Home, resources.getString(R.string.set_default_home), resources.getString(R.string.set_default_home_text)) {
+                    link(Icons.Rounded.Home, resources.getString(R.string.set_default_home), resources.getString(R.string.set_default_home_text, resources.getString(R.string.app_name))) {
                         SystemIntents.start(context, SystemIntents.homeSettings)
                     }
                 }
@@ -232,7 +232,7 @@ fun SettingsScreen(
                 link(Icons.AutoMirrored.Rounded.HelpOutline, resources.getString(R.string.settings_guide), resources.getString(R.string.settings_guide_text), onGuide)
                 link(Icons.Rounded.PhoneAndroid, resources.getString(R.string.settings_android)) { SystemIntents.start(context, SystemIntents.settings) }
                 if (isDefault) {
-                    link(Icons.Rounded.Home, resources.getString(R.string.settings_default_home), resources.getString(R.string.settings_default_home_text)) {
+                    link(Icons.Rounded.Home, resources.getString(R.string.settings_default_home), resources.getString(R.string.app_name)) {
                         SystemIntents.start(context, SystemIntents.homeSettings)
                     }
                 }

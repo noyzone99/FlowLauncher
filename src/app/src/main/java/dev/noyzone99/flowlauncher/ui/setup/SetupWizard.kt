@@ -337,7 +337,7 @@ private fun WizardHeader(step: WizardStep, brief: Boolean, progress: Float, canG
             Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(current.title), style = MaterialTheme.typography.headlineLargeEmphasized)
                 Text(
-                    stringResource(current.text),
+                    stringResource(current.text, stringResource(R.string.app_name)),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

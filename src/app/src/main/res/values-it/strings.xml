@@ -214,7 +214,7 @@
     <string name="section_feedback">Feedback</string>
     <string name="section_system">Sistema</string>
     <string name="set_default_home">Imposta come Home</string>
-    <string name="set_default_home_text">FlowLauncher non è ancora la tua app Home predefinita</string>
+    <string name="set_default_home_text">%1$s non è ancora la tua app Home predefinita</string>
     <string name="settings_favorites">Preferiti e cartelle</string>
     <string name="settings_folder_view">Visualizzazione cartelle</string>
     <string name="folder_view_panel">Pannello</string>
@@ -254,7 +254,6 @@
     <string name="settings_haptics_text">Vibrazione leggera su selezioni e conferme</string>
     <string name="settings_android">Impostazioni Android</string>
     <string name="settings_default_home">App Home predefinita</string>
-    <string name="settings_default_home_text">FlowLauncher</string>
     <string name="settings_reset">Ripristina</string>
     <string name="settings_reset_text">Scegli cosa riportare allo stato iniziale</string>
     <string name="reset_text">Le impostazioni selezionate tornano allo stato iniziale. Nessuna app viene disinstallata. L’operazione non si può annullare.</string>
@@ -285,7 +284,7 @@
     <string name="wizard_practice_flow">Prova</string>
     <string name="wizard_practice_done">Hai aperto %1$s: le gesture funzionano</string>
     <string name="wizard_home_title">Rendila la tua Home</string>
-    <string name="wizard_home_text">Imposta FlowLauncher come app Home predefinita per ritrovarlo ogni volta che torni alla Home. Puoi cambiarla quando vuoi.</string>
+    <string name="wizard_home_text">Imposta %1$s come app Home predefinita per ritrovarlo ogni volta che torni alla Home. Puoi cambiarla quando vuoi.</string>
     <string name="wizard_undo_last">Annulla ultimo</string>
     <string name="wizard_restart">Ricomincia</string>
     <string name="wizard_samples">%1$d di %2$d</string>
