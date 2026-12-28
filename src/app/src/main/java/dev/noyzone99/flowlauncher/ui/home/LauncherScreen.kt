@@ -126,8 +126,12 @@ import dev.noyzone99.flowlauncher.ui.editor.rememberLabelHeight
 import dev.noyzone99.flowlauncher.ui.flow.FlowContent
 import dev.noyzone99.flowlauncher.ui.flow.FlowController
 import dev.noyzone99.flowlauncher.ui.flow.FlowDock
+import dev.noyzone99.flowlauncher.ui.flow.FlowEditActions
+import dev.noyzone99.flowlauncher.ui.flow.FlowEditLayer
+import dev.noyzone99.flowlauncher.ui.flow.FlowEditNodes
 import dev.noyzone99.flowlauncher.ui.flow.FlowGraph
 import dev.noyzone99.flowlauncher.ui.flow.rememberFlowController
+import dev.noyzone99.flowlauncher.ui.flow.rememberFlowEditState
 import dev.noyzone99.flowlauncher.ui.settings.SettingsActivity
 import dev.noyzone99.flowlauncher.ui.theme.LocalWallpaperPalette
 import dev.noyzone99.flowlauncher.ui.theme.PanelTheme
@@ -214,6 +218,8 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         launch(app, bounds)
     }
     flowHolder[0] = flow
+    val flowEdit = rememberFlowEditState(flow)
+    val flowLimits = LauncherTree.Flow.limits(config)
 
     fun leaveEditing() {
         mode = HomeMode.Normal
@@ -232,17 +238,18 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         styling = null
         renaming = null
         menuAt = null
+        flowEdit.stop()
         flow.reset()
         drawer.hide()
     }
 
     fun openSettings() = SystemIntents.start(context, SettingsActivity.main(context))
 
-    fun edit(path: List<String>, edit: NodeEdit): Boolean {
-        val accepted = services.trees.apply(LauncherTree.Home, path, edit)
+    fun edit(path: List<String>, edit: NodeEdit, tree: LauncherTree = LauncherTree.Home): Boolean {
+        val accepted = services.trees.apply(tree, path, edit)
         if (!accepted) {
             haptics.reject()
-            message(if (edit is NodeEdit.Add) R.string.home_full else R.string.edit_refused)
+            message(if (edit is NodeEdit.Add && tree == LauncherTree.Home) R.string.home_full else R.string.edit_refused)
         }
         return accepted
     }
@@ -250,11 +257,11 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
     fun nameOf(node: LauncherNode) = (node as? Folder)?.name ?: (node as? AppShortcut)?.let { catalog[it.app]?.label }.orEmpty()
 
     /** Reports a change of the tree already applied to [config], which can be undone. */
-    fun undoable(text: String) {
+    fun undoable(text: String, tree: LauncherTree = LauncherTree.Home) {
         snackbar.currentSnackbarData?.dismiss()
         scope.launch {
             val result = snackbar.showSnackbar(text, resources.getString(R.string.undo), duration = SnackbarDuration.Long)
-            if (result == SnackbarResult.ActionPerformed) services.trees.restore(LauncherTree.Home, config)
+            if (result == SnackbarResult.ActionPerformed) services.trees.restore(tree, config)
         }
     }
 
@@ -305,6 +312,15 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             if (restored != null) services.store.update { it.copy(widgets = restored) } else widget.appWidgetId?.let(services.widgets::delete)
         }
     }
+
+    val flowActions = FlowEditActions(
+        onEdit = { path, change -> edit(path, change, LauncherTree.Flow) },
+        onUndoable = { undoable(it, LauncherTree.Flow) },
+        onMessage = ::message,
+        onRename = { path, name -> services.trees.rename(LauncherTree.Flow, path, name) },
+        onInfo = { services.launcher.showDetails(it) },
+        nameOf = ::nameOf,
+    )
 
     LaunchedEffect(requests) {
         requests.collect { request ->
@@ -357,7 +373,8 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                     flow = flow,
                     drawer = drawer,
                     zones = zones,
-                    enabled = mode == HomeMode.Normal && !folderOpen && !drawer.visible && menuAt == null,
+                    enabled = mode == HomeMode.Normal && !folderOpen && !drawer.visible && menuAt == null && !flowEdit.editing,
+                    holdable = preferences.wideFlow,
                     onSwipeDown = if (preferences.swipeDownShade) ({ SystemIntents.expandNotifications(context) }) else null,
                 )
                 // While editing the whole allowance goes to the handles of the widgets.
@@ -457,12 +474,19 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                     flow,
                     Modifier.graphicsLayer { alpha = 1f - (drawer.progress * 2f).coerceIn(0f, 1f) },
                     seedVisible = mode == HomeMode.Normal,
+                    choosing = !flowEdit.editing,
                 )
                 if (mode == HomeMode.Normal && !flow.visible) SeedButton(geometry, flow::open)
-                FlowContent(flow, status, stringResource(R.string.flow_title)) {
-                    SystemIntents.start(context, SettingsActivity.editor(context, LauncherTree.Flow))
+                FlowContent(
+                    flow, status, stringResource(R.string.flow_title),
+                    editing = flowEdit.editing,
+                    replaced = flowEdit.editing && flowEdit.settled,
+                    editor = { if (preferences.wideFlow) FlowEditNodes(flow, flowEdit, flowLimits, flowActions) },
+                ) {
+                    if (preferences.wideFlow) flowEdit.start()
+                    else SystemIntents.start(context, SettingsActivity.editor(context, LauncherTree.Flow))
                 }
-                FlowDock(
+                if (!flowEdit.editing) FlowDock(
                     flow, recents,
                     onLaunch = { launch(it, null) },
                     onSettings = { openSettings() },
@@ -480,6 +504,8 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                 onSettings = { openSettings() },
             )
         }
+
+        if (preferences.wideFlow) FlowEditLayer(flow, flowEdit, flowLimits, top = status + 80.dp, flowActions)
 
         // Editing panels take the half of the screen that is not being edited.
         AnimatedVisibility(
@@ -695,7 +721,13 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
-                .padding(bottom = if (mode == HomeMode.EditWidgets) panelHeight + 20.dp else 8.dp),
+                .padding(
+                    bottom = when {
+                        mode == HomeMode.EditWidgets -> panelHeight + 20.dp
+                        flowEdit.editing && flowEdit.path.isNotEmpty() -> flowEdit.covered + 20.dp
+                        else -> 8.dp
+                    },
+                ),
         )
 
         picker?.let { request ->
@@ -719,8 +751,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         }
         swapping?.let { request ->
             SwapSheet(
-                node = request.node,
-                folder = request.folder,
+                text = stringResource(R.string.swap_text, request.node.label(), request.folder),
                 favorites = favorites.filterIsInstance<AppShortcut>(),
                 onDismiss = { swapping = null },
                 onPick = { chosen ->

@@ -32,7 +32,8 @@ interface HomeZones {
 /**
  * Single recognizer of Home and Flow. It observes touches before the elements below, which keep
  * working until the movement proves to be a gesture of the launcher; then they are cancelled.
- * Without [onSwipeDown] a downward movement is left to the elements.
+ * Without [onSwipeDown] a downward movement is left to the elements. With [holdable] so is a long
+ * press on an element of the open Flow, which otherwise means nothing.
  */
 @Composable
 fun Modifier.launcherGestures(
@@ -40,9 +41,11 @@ fun Modifier.launcherGestures(
     drawer: DrawerState?,
     zones: HomeZones?,
     enabled: Boolean,
+    holdable: Boolean = false,
     onSwipeDown: (() -> Unit)? = null,
 ): Modifier {
     val isEnabled by rememberUpdatedState(enabled)
+    val isHoldable by rememberUpdatedState(holdable)
     val currentZones by rememberUpdatedState(zones)
     val swipeDown by rememberUpdatedState(onSwipeDown)
     return pointerInput(flow, drawer) {
@@ -54,6 +57,19 @@ fun Modifier.launcherGestures(
 
             if (flow.open) {
                 val target = flow.targetAt(start)
+                if (isHoldable && target is FlowTarget.Node && !flow.isControl(start)) {
+                    val change = awaitRelease(down) ?: return@awaitEachGesture
+                    change.consume()
+                    if (flow.down(start, down.uptimeMillis, target)) {
+                        if (change.pressed) {
+                            flow.move(change.position / density)
+                            followFlow(flow, down.id)
+                        } else {
+                            flow.up(start, change.uptimeMillis)
+                        }
+                    }
+                    return@awaitEachGesture
+                }
                 if (flow.isControl(start)) {
                     // A tap goes to the control, a movement from the same point is still a gesture.
                     while (true) {
@@ -143,6 +159,18 @@ fun Modifier.launcherGestures(
 /** Next state of a finger, observed before the elements below; null once it is gone. */
 private suspend fun AwaitPointerEventScope.awaitChange(id: PointerId): PointerInputChange? =
     awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id }
+
+/** The first movement of a finger or its release, or null when it stays still for a long press. */
+private suspend fun AwaitPointerEventScope.awaitRelease(down: PointerInputChange): PointerInputChange? =
+    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        var change = awaitChange(down.id)
+        while (change != null && change.pressed && !change.isConsumed &&
+            (change.position - down.position).getDistance() <= viewConfiguration.touchSlop
+        ) {
+            change = awaitChange(down.id)
+        }
+        change?.takeUnless { it.isConsumed }
+    }
 
 /** From here on the touch belongs to the Flow, until release or cancellation. */
 private suspend fun AwaitPointerEventScope.followFlow(flow: FlowController, id: PointerId) {

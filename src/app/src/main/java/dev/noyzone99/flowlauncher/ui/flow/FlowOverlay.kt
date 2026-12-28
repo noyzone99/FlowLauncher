@@ -94,15 +94,15 @@ import dev.noyzone99.flowlauncher.ui.theme.LocalWallpaperPalette
 import kotlin.math.PI
 import kotlin.math.atan2
 
-private val NodeWidth = 74.dp
+internal val FlowNodeWidth = 74.dp
 
 /**
  * Branches of the Flow, thinner towards the apps. On the Home, where `fold` is zero, the same curves
- * draw the seed. The chosen one is filled from the corner to its app.
+ * draw the seed. The chosen one is filled from the corner to its app, unless [choosing] is false.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun FlowGraph(controller: FlowController, modifier: Modifier = Modifier, seedVisible: Boolean = true) {
+fun FlowGraph(controller: FlowController, modifier: Modifier = Modifier, seedVisible: Boolean = true, choosing: Boolean = true) {
     val palette = LocalWallpaperPalette.current
     val colors = MaterialTheme.colorScheme
     val path = remember { Path() }
@@ -125,7 +125,7 @@ fun FlowGraph(controller: FlowController, modifier: Modifier = Modifier, seedVis
         val idle = lerp(palette.content, colors.onSurface, opened)
         val active = lerp(palette.content, colors.primary, opened)
         fun width(open: Float) = lerp(2.5f, open, opened).dp
-        val edges = scene.edges(state.fold, state.child, state.highlight)
+        val edges = scene.edges(state.fold, state.child, state.highlight.takeIf { choosing })
         // Together in a layer, or they would look darker where they overlap.
         val quiet = edges.filter { it.emphasis != EdgeEmphasis.Path }
         for ((alpha, group) in quiet.groupBy { lerp(1f, lerp(IDLE_ALPHA, DIMMED_ALPHA, it.dimmed), opened) * it.alpha }) {
@@ -198,16 +198,32 @@ private const val DIMMED_ALPHA = 0.2f
 
 internal fun Offset.toPx(density: Density) = this * density.density
 
-/** Elements, heading and controls of the open Flow. Touches are handled by the gesture engine. */
+/**
+ * Elements, heading and controls of the open Flow. Touches are handled by the gesture engine. When
+ * [replaced], the current level is drawn by [editor], between the other elements and the controls.
+ */
 @Composable
-fun FlowContent(controller: FlowController, topInset: Dp, title: String, modifier: Modifier = Modifier, onEdit: (() -> Unit)? = null) {
+fun FlowContent(
+    controller: FlowController,
+    topInset: Dp,
+    title: String,
+    modifier: Modifier = Modifier,
+    editing: Boolean = false,
+    replaced: Boolean = false,
+    editor: @Composable () -> Unit = {},
+    onEdit: (() -> Unit)? = null,
+) {
     val visible = controller.visible
     val scene = controller.scene
     val viewport = controller.viewport
     if (!visible || scene == null || viewport == null) return
     Box(modifier.fillMaxSize()) {
-        for (node in scene.nodes) key(node.key) { FlowNode(controller, scene, viewport, node) }
-        FlowHeader(controller, topInset, title, onEdit)
+        val depth by remember(controller) { derivedStateOf { controller.state.path.size } }
+        for (node in scene.nodes) key(node.key) {
+            if (!replaced || node.depth != depth) FlowNode(controller, scene, viewport, node, editing)
+        }
+        editor()
+        FlowHeader(controller, topInset, title, editing, onEdit)
         if (controller.roots.isEmpty()) {
             Text(
                 stringResource(R.string.flow_empty),
@@ -221,9 +237,9 @@ fun FlowContent(controller: FlowController, topInset: Dp, title: String, modifie
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FlowNode(controller: FlowController, scene: FlowScene, viewport: FlowViewport, item: SceneNode) {
-    val highlighted by remember(item.depth, item.index) {
-        derivedStateOf { controller.state.highlight == FlowHighlight(item.depth, item.index) }
+private fun FlowNode(controller: FlowController, scene: FlowScene, viewport: FlowViewport, item: SceneNode, editing: Boolean) {
+    val highlighted by remember(item.depth, item.index, editing) {
+        derivedStateOf { !editing && controller.state.highlight == FlowHighlight(item.depth, item.index) }
     }
     val armed by remember(item.depth, item.index) { derivedStateOf { highlighted && controller.state.armed } }
     val selectable by remember(item) { derivedStateOf { controller.open && controller.state.path.size == item.depth } }
@@ -238,7 +254,7 @@ private fun FlowNode(controller: FlowController, scene: FlowScene, viewport: Flo
 
     Column(
         modifier = Modifier
-            .requiredSize(NodeWidth, height)
+            .requiredSize(FlowNodeWidth, height)
             .graphicsLayer {
                 val state = controller.state
                 val place = scene.place(item, state.fold, state.child)
@@ -285,7 +301,7 @@ private fun FlowNode(controller: FlowController, scene: FlowScene, viewport: Flo
         ItemLabel(
             text = name,
             color = lerp(colors.onSurface, colors.primary, focus.coerceIn(0f, 1f)),
-            modifier = Modifier.padding(top = 7.dp).requiredWidth(NodeWidth),
+            modifier = Modifier.padding(top = 7.dp).requiredWidth(FlowNodeWidth),
             shadow = LocalPanelShadow.current,
         )
     }
@@ -295,7 +311,7 @@ private val HaloShape = RoundedCornerShape(percent = 36)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun BoxScope.FlowHeader(controller: FlowController, topInset: Dp, title: String, onEdit: (() -> Unit)?) {
+private fun BoxScope.FlowHeader(controller: FlowController, topInset: Dp, title: String, editing: Boolean, onEdit: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     val heading by remember(title) {
         derivedStateOf {
@@ -341,6 +357,7 @@ private fun BoxScope.FlowHeader(controller: FlowController, topInset: Dp, title:
             val node = selection
             Text(
                 text = when {
+                    editing -> ""
                     armed && node is AppShortcut -> stringResource(R.string.flow_release_to_open, node.label())
                     node is AppShortcut -> node.label()
                     node is Folder -> stringResource(R.string.flow_branch_selected, node.name)
@@ -358,6 +375,8 @@ private fun BoxScope.FlowHeader(controller: FlowController, topInset: Dp, title:
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
             }
         }
+        // The panel of the editing has its own way out.
+        if (editing) return@Row
         if (onEdit != null) {
             FilledTonalIconButton(onEdit, Modifier.flowControl(controller, "edit")) {
                 Icon(Icons.Rounded.Edit, stringResource(R.string.edit_flow))

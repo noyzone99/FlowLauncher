@@ -27,14 +27,13 @@ import androidx.compose.ui.unit.dp
 import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.domain.model.LauncherNode
 import dev.noyzone99.flowlauncher.ui.common.NodeItem
-import dev.noyzone99.flowlauncher.ui.common.label
 import dev.noyzone99.flowlauncher.ui.editor.rememberLabelHeight
 import kotlinx.coroutines.launch
 
-/** Asks which favorite gives its place on a full Home to [node], and takes the one it leaves in [folder]. */
+/** Asks which of the [favorites] gives its place on a full level to [node], as [text] explains. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SwapSheet(node: LauncherNode, folder: String, favorites: List<LauncherNode>, onDismiss: () -> Unit, onPick: (LauncherNode) -> Unit) {
+fun SwapSheet(text: String, favorites: List<LauncherNode>, onDismiss: () -> Unit, onPick: (LauncherNode) -> Unit) {
     val sheet = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scope = rememberCoroutineScope()
     val labelHeight = rememberLabelHeight()
@@ -42,7 +41,7 @@ fun SwapSheet(node: LauncherNode, folder: String, favorites: List<LauncherNode>,
         Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.swap_title), style = MaterialTheme.typography.headlineSmallEmphasized)
             Text(
-                stringResource(R.string.swap_text, node.label(), folder),
+                text,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
