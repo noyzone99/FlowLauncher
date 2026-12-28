@@ -155,7 +155,7 @@ If Gradle can't find your SDK, set the `ANDROID_HOME` environment variable or cr
 sdk.dir=/path/to/your/Android/Sdk
 ```
 
-The APK ends up in `src/app/build/outputs/apk/debug/app-debug.apk`.
+The APK ends up in `src/app/build/outputs/apk/debug/app-debug.apk`. It's a separate app called **Flow Development**, with a blue icon: it installs next to the published FlowLauncher and has its own settings.
 
 ### Put it on your phone
 
@@ -172,8 +172,9 @@ On first start FlowLauncher walks you through a short guide, asks which hand you
 ### Release build and tests
 
 ```bash
-./gradlew assembleRelease     # smaller and faster, but unsigned: sign it with your own key
-./gradlew testDebugUnitTest   # unit tests
+./gradlew assembleDevelopment   # Flow Development, as small and fast as the release
+./gradlew assembleRelease       # FlowLauncher itself, unsigned: sign it with your own key
+./gradlew testDebugUnitTest     # unit tests
 ```
 
 > On some Motorola phones the background app management hides apps you haven't opened in a while from other apps, launchers included. If something is missing, set FlowLauncher to "always allow" there.
