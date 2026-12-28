@@ -1,3 +1,5 @@
+import com.android.build.api.dsl.ApplicationBuildType
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -30,14 +32,32 @@ android {
         }
     }
 
+    // Every build but the release is a separate app, installed next to the published one.
+    fun ApplicationBuildType.asDevelopment() {
+        applicationIdSuffix = ".development"
+        versionNameSuffix = "-development"
+    }
+
     buildTypes {
+        debug {
+            asDevelopment()
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // As fast as the release, signed with the debug key of the machine.
+        create("development") {
+            initWith(getByName("release"))
+            asDevelopment()
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
+
+    // Name and icon of the development app.
+    sourceSets.getByName("debug").res.directories.add("src/development/res")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
