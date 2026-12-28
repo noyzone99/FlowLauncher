@@ -22,6 +22,9 @@ sealed interface NodeEdit {
 
     /** Takes an element of a folder to the first level, in place of [swap] when it is full. */
     data class Extract(val key: String, val swap: String? = null) : NodeEdit
+
+    /** Like [Extract], but only to the level above. */
+    data class Raise(val key: String, val swap: String? = null) : NodeEdit
     data class Replace(val key: String, val node: LauncherNode) : NodeEdit
 }
 
@@ -39,9 +42,12 @@ class TreeEditor(
             is NodeEdit.Merge ->
                 NodeTree.merge(level, level.indexOfKey(edit.source), level.indexOfKey(edit.target), limits.nested, newFolder)
             is NodeEdit.MoveOut -> return NodeTree.moveOut(roots, path, level.indexOfKey(edit.key), limits, isAvailable)
-            is NodeEdit.Extract -> {
-                return NodeTree.extract(roots, path, edit.key, limits, edit.swap, isAvailable)
-                    ?: NodeTree.extract(roots.withRoom(limits.root), path, edit.key, limits, edit.swap, isAvailable)
+            is NodeEdit.Extract -> return extract(roots, path, edit.key, limits, edit.swap)
+            is NodeEdit.Raise -> {
+                val above = path.dropLast(1)
+                val parent = NodeTree.childrenAt(roots, above) ?: return null
+                val raised = extract(parent, path.takeLast(1), edit.key, limits.copy(root = limits.at(above.size)), edit.swap) ?: return null
+                return NodeTree.update(roots, above) { raised }
             }
             is NodeEdit.Wrap -> NodeTree.wrap(level, edit.key, newFolder)
             is NodeEdit.Remove -> level.filter { it.key != edit.key }.takeIf { it.size < level.size }
@@ -53,6 +59,10 @@ class TreeEditor(
         } ?: return null
         return NodeTree.update(roots, path) { edited }
     }
+
+    private fun extract(roots: List<LauncherNode>, path: List<String>, key: String, limits: TreeLimits, swap: String?) =
+        NodeTree.extract(roots, path, key, limits, swap, isAvailable)
+            ?: NodeTree.extract(roots.withRoom(limits.root), path, key, limits, swap, isAvailable)
 
     /** Hidden elements keep their place, the visible ones take the new order around them. */
     private fun reorder(level: List<LauncherNode>, keys: List<String>): List<LauncherNode>? {

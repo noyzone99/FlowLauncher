@@ -46,6 +46,28 @@ class TreeEditorTest {
     }
 
     @Test
+    fun `raising goes up one level and swaps when it is full`() {
+        val inner = Folder("in", "In", listOf(app("x"), app("y")))
+        val roots = listOf(Folder("out", "Out", listOf(app("a"), inner)))
+        val raised = editor.apply(roots, listOf("out", "in"), NodeEdit.Raise(app("x").key))
+        assertEquals(listOf(Folder("out", "Out", listOf(app("a"), inner.copy(children = listOf(app("y"))), app("x")))), raised)
+
+        val full = listOf(Folder("out", "Out", List(5) { app("a$it") } + inner))
+        assertNull(editor.apply(full, listOf("out", "in"), NodeEdit.Raise(app("x").key)))
+        val swapped = editor.apply(full, listOf("out", "in"), NodeEdit.Raise(app("x").key, app("a0").key))
+        val children = (swapped!!.single() as Folder).children
+        assertEquals(app("x"), children.first())
+        assertEquals(listOf(app("a0"), app("y")), (children.last() as Folder).children)
+        assertNull(editor.apply(roots, emptyList(), NodeEdit.Raise(app("a").key)))
+    }
+
+    @Test
+    fun `the last app raised takes the place of its folder`() {
+        val roots = List(5) { app("a$it") } + Folder("in", "In", listOf(app("x")))
+        assertEquals(List(5) { app("a$it") } + app("x"), editor.apply(roots, listOf("in"), NodeEdit.Raise(app("x").key)))
+    }
+
+    @Test
     fun `replacing with an app of the same level is refused`() {
         val (a, b) = listOf("a", "b").map(::app)
         assertNull(editor.apply(listOf(a, b), emptyList(), NodeEdit.Replace(a.key, b)))
