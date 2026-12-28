@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The seed of the Flow as a drawing still to be filled in. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M71,71C71,58 41,62 39,52.400M71,71C71,52 53,55 50.500,41.400M71,71C71,56 67,52 66.300,38.500"
+        android:strokeWidth="3.500"
+        android:strokeColor="#FFFFFF" />
+    <path android:fillColor="#FFFFFF" android:pathData="M71,71m-6.500,0a6.500,6.500 0,1 1,13 0a6.500,6.500 0,1 1,-13 0" />
+    <path
+        android:pathData="M38,47m-5.500,0a5.500,5.500 0,1 1,11 0a5.500,5.500 0,1 1,-11 0M49.500,36m-5.500,0a5.500,5.500 0,1 1,11 0a5.500,5.500 0,1 1,-11 0M66,33m-5.500,0a5.500,5.500 0,1 1,11 0a5.500,5.500 0,1 1,-11 0"
+        android:strokeWidth="3"
+        android:strokeColor="#FFFFFF" />
+</vector>
