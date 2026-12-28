@@ -73,6 +73,13 @@ class LayoutTest {
     }
 
     @Test
+    fun theSeedNeverHasMoreThanSixTips() {
+        for (hand in Hand.entries) {
+            assertEquals(listOf(1, 2, 3, 4, 5, 6, 4, 4, 5, 5), (1..10).map { FlowScene.seedOffsets(it, hand).distinct().size })
+        }
+    }
+
+    @Test
     fun aFullFlowKeepsItsLabelsApart() {
         fun wide(id: String, vararg extra: Folder) = Folder(id, id, List(10 - extra.size) { app("$id$it") } + extra)
         val roots = listOf(wide("a", wide("b"))) + List(9) { folder("r$it") }

@@ -73,6 +73,7 @@ data class SceneNode(
  */
 class FlowScene private constructor(
     private val viewport: FlowViewport,
+    /** Tip of the seed that each root comes out of. */
     private val seeds: List<Offset>,
     val nodes: List<SceneNode>,
     private val activeRoot: SceneNode?,
@@ -213,6 +214,7 @@ class FlowScene private constructor(
     companion object {
         const val TRUNK_SCALE = 0.76f
         const val NODE_WIDTH = 74f
+        private const val SEED_SPREAD = 86f
 
         /** Most elements whose labels fit on one arc, and on two arcs with the shape of a single one. */
         private const val SINGLE_ARC = 6
@@ -239,17 +241,16 @@ class FlowScene private constructor(
         private fun easeChild(child: Float) = 1f - (1f - child.coerceIn(0f, 1f)).pow(1.5f)
         private fun reveal(part: Float) = ((part - 0.12f) / 0.65f).coerceIn(0f, 1f)
 
-        /** Tips of the branched seed, tilted towards the area where the first level appears. */
+        /**
+         * Tips of the branched seed, tilted towards the area where the first level appears. They are half of
+         * the elements when these take two arcs: each tip then opens into two of them.
+         */
         fun seedOffsets(count: Int, hand: Hand, radius: Float = SEED_RADIUS): List<Offset> {
             val middle = if (hand == Hand.Left) -45f else -135f
-            val crowded = count > SINGLE_ARC
-            val spread = if (count <= 1) 0f else if (crowded) 100f else 86f
-            val length = if (crowded) radius * 1.1f else radius
-            return List(count) { index ->
-                val angle = (middle + if (count <= 1) 0f else index * spread / (count - 1) - spread / 2f).toRad()
-                // Too many tips to stay side by side.
-                val reach = if (count > TWO_ARCS && index % 2 == 0) length * 0.76f else length
-                Offset(cos(angle) * reach, sin(angle) * reach)
+            val tips = if (count > SINGLE_ARC) (count + 1) / 2 else count
+            return List(tips) { index ->
+                val angle = (middle + if (tips <= 1) 0f else index * SEED_SPREAD / (tips - 1) - SEED_SPREAD / 2f).toRad()
+                Offset(cos(angle) * radius, sin(angle) * radius)
             }
         }
 
@@ -304,7 +305,8 @@ class FlowScene private constructor(
             )
             val rootNodes = roots.mapIndexed { i, node -> SceneNode(node, 0, i, SceneNode.Role.Root, rootPlaces.centers[i], rootPlaces.width) }
             val folders = NodeTree.foldersOn(roots, path)
-            val seeds = seedOffsets(roots.size, viewport.hand)
+            val tips = seedOffsets(roots.size, viewport.hand)
+            val seeds = roots.indices.map { tips[it * tips.size / roots.size] }
             val activeRoot = folders.firstOrNull()?.let { open -> rootNodes.first { it.node === open } }
                 ?: return FlowScene(viewport, seeds, rootNodes, null, null, null, null)
 
