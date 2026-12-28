@@ -189,7 +189,7 @@ The bundled fonts keep their own licenses (SIL Open Font License or Apache 2.0).
 
 ## Project status
 
-Version `0.1.0` is the first stable one, after a round of `0.0.x` test builds. FlowLauncher is still young though, so you may run into some rough edges. I develop it and try it on a Motorola Edge 50 Neo, so reports from other screen sizes and manufacturers are especially useful.
+The current version is `0.2.0`, with a roomier Flow that you can edit right on its branches. FlowLauncher is still young though, so you may run into some rough edges. I develop it and try it on a Motorola Edge 50 Neo, so reports from other screen sizes and manufacturers are especially useful.
 
 ## Languages
 
