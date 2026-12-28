@@ -203,7 +203,7 @@ private fun PlayerPager(players: Players, style: PlayerStyle, interactive: Boole
     Column(modifier.fillMaxSize().then(touches), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         HorizontalPager(
             state = pager,
-            modifier = Modifier.weight(1f).clip(RoundedCornerShape(28.dp)),
+            modifier = Modifier.weight(1f).clip(widgetShape()),
             pageSpacing = 8.dp,
             key = { apps[it].packageName },
             userScrollEnabled = interactive,
@@ -227,7 +227,7 @@ private fun PlayerCard(media: NowPlaying, style: PlayerStyle, interactive: Boole
     val colors = playerColors(style.backdrop, extracted, overArt)
     val card by animateColorAsState(colors.card, MaterialTheme.motionScheme.slowEffectsSpec(), label = "card")
 
-    Box(modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)).background(card)) {
+    Box(modifier.fillMaxSize().clip(widgetShape()).background(card)) {
         if (overArt) ArtBackdrop(art, card)
         val open = if (interactive) {
             Modifier.clickable(onClickLabel = stringResource(R.string.open_app_named, media.app)) { media.remote.open(context) }

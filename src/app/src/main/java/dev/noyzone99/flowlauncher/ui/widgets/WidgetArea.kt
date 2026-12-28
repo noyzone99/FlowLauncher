@@ -37,12 +37,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -64,6 +66,14 @@ import dev.noyzone99.flowlauncher.domain.widget.builtIn
 import dev.noyzone99.flowlauncher.platform.WidgetHost
 import dev.noyzone99.flowlauncher.ui.common.LocalHaptics
 import kotlin.math.roundToInt
+
+/** Corners that the system gives to every widget: cells, frame and cards share them, so that they coincide. */
+@Composable
+fun widgetShape(): Shape {
+    val resources = LocalResources.current
+    // Not with the local density, or the miniatures would keep the corners of the full size.
+    return RoundedCornerShape((resources.getDimension(android.R.dimen.system_app_widget_background_radius) / resources.displayMetrics.density).dp)
+}
 
 /** Conversion between cells and px inside an area of the given size. */
 data class WidgetCells(val width: Float, val height: Float, val gap: Float) {
@@ -143,13 +153,14 @@ fun WidgetArea(
 private fun EmptyCells(cells: WidgetCells) {
     val density = LocalDensity.current
     val color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    val shape = widgetShape()
     for (y in 0 until WidgetGrid.ROWS) for (x in 0 until WidgetGrid.COLUMNS) {
         val cell = cells.bounds(WidgetPlacement("", x, y, 1, 1))
         with(density) {
             Box(
                 Modifier.absoluteOffset(cell.left.toDp(), cell.top.toDp())
                     .size(cell.width.toDp(), cell.height.toDp())
-                    .border(1.dp, color, RoundedCornerShape(16.dp)),
+                    .border(1.dp, color, shape),
             )
         }
     }
@@ -295,7 +306,7 @@ private fun BoxScope.ResizeFrame(
     onCancel: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize().border(2.dp, colors.primary, RoundedCornerShape(24.dp)))
+    Box(Modifier.fillMaxSize().border(2.dp, colors.primary, widgetShape()))
     val edges = buildList {
         if (widget.minW < widget.maxW) addAll(listOf(ResizeEdge.Left to Alignment.CenterStart, ResizeEdge.Right to Alignment.CenterEnd))
         if (widget.minH < widget.maxH) addAll(listOf(ResizeEdge.Top to Alignment.TopCenter, ResizeEdge.Bottom to Alignment.BottomCenter))
@@ -362,7 +373,7 @@ private fun ResizeHandle(
 @Composable
 private fun HostedWidget(appWidgetId: Int, host: WidgetHost) {
     if (host.info(appWidgetId) == null) {
-        Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Surface(Modifier.fillMaxSize(), shape = widgetShape(), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Box(contentAlignment = Alignment.Center) {
                 Text(stringResource(R.string.widget_unavailable), Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
             }
