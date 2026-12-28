@@ -46,13 +46,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.withSaveLayer
@@ -69,10 +74,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.domain.gesture.FlowHighlight
@@ -104,6 +111,11 @@ fun FlowGraph(controller: FlowController, modifier: Modifier = Modifier, seedVis
     val palette = LocalWallpaperPalette.current
     val colors = MaterialTheme.colorScheme
     val path = remember { Path() }
+    val gaps = remember { Path() }
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelMedium
+    val names = controller.scene?.nodes.orEmpty().associate { it.key to it.node.label() }
+    val labels = remember(names, labelStyle, measurer) { names.mapValues { measurer.measure(it.value, labelStyle, maxLines = 1).size.toSize() } }
     val layer = remember { Paint() }
     val fill = remember { Animatable(0f) }
     var filled by remember { mutableStateOf<FlowHighlight?>(null) }
@@ -126,15 +138,17 @@ fun FlowGraph(controller: FlowController, modifier: Modifier = Modifier, seedVis
         val edges = scene.edges(state.fold, state.child, state.highlight.takeIf { choosing })
         // Together in a layer, or they would look darker where they overlap.
         val quiet = edges.filter { it.emphasis != EdgeEmphasis.Path }
-        for ((alpha, group) in quiet.groupBy { lerp(1f, lerp(IDLE_ALPHA, DIMMED_ALPHA, it.dimmed), opened) * it.alpha }) {
-            layer.alpha = alpha.coerceIn(0f, 1f)
-            drawContext.canvas.withSaveLayer(size.toRect(), layer) {
-                for (edge in group) branch(path, edge.curve, idle, 1f, width(3.5f), width(1.5f))
+        clipPath(gaps.apply { surround(labels, scene, state, viewport, this@Canvas) }, ClipOp.Difference) {
+            for ((alpha, group) in quiet.groupBy { lerp(1f, lerp(IDLE_ALPHA, DIMMED_ALPHA, it.dimmed), opened) * it.alpha }) {
+                layer.alpha = alpha.coerceIn(0f, 1f)
+                drawContext.canvas.withSaveLayer(size.toRect(), layer) {
+                    for (edge in group) branch(path, edge.curve, idle, 1f, width(3.5f), width(1.5f))
+                }
             }
-        }
-        for (edge in edges) if (edge.emphasis == EdgeEmphasis.Path) branch(path, edge.curve, active, edge.alpha, width(3.5f), width(3.5f))
-        for (edge in edges) if (edge.emphasis == EdgeEmphasis.Highlighted && filled == state.highlight) {
-            branch(path, edge.curve, active, edge.alpha, width(5f), width(3f), fill.value)
+            for (edge in edges) if (edge.emphasis == EdgeEmphasis.Path) branch(path, edge.curve, active, edge.alpha, width(3.5f), width(3.5f))
+            for (edge in edges) if (edge.emphasis == EdgeEmphasis.Highlighted && filled == state.highlight) {
+                branch(path, edge.curve, active, edge.alpha, width(5f), width(3f), fill.value)
+            }
         }
         // It covers the ends of the lines, whatever their width is.
         for (hub in scene.hubs(state.fold, state.child)) if (hub.alpha > 0f) {
@@ -149,6 +163,32 @@ fun FlowGraph(controller: FlowController, modifier: Modifier = Modifier, seedVis
             }
         }
         drawCircle(active, 6.dp.toPx() + 2.dp.toPx() * opened, viewport.origin.toPx(this))
+    }
+}
+
+/** Space of the [labels], which the lines of the other elements leave free. */
+private fun Path.surround(labels: Map<String, Size>, scene: FlowScene, state: FlowState, viewport: FlowViewport, density: Density) {
+    rewind()
+    for (node in scene.nodes) {
+        val shown = when (node.role) {
+            SceneNode.Role.Root -> state.fold
+            SceneNode.Role.Leaf -> state.child
+            SceneNode.Role.Outgoing -> 1f - state.child
+            SceneNode.Role.Trunk, SceneNode.Role.OutgoingTrunk -> 0f
+        }
+        // It opens when the elements are almost in their place.
+        val grown = ((shown - 0.6f) / 0.4f).coerceIn(0f, 1f)
+        if (grown == 0f) continue
+        val place = scene.place(node, state.fold, state.child)
+        val label = labels[node.key] ?: continue
+        with(density) {
+            val scale = place.scale
+            val width = (minOf(label.width, node.width.dp.toPx()) / 2f + 3.dp.toPx()) * scale
+            val bottom = place.center.toPx(this) + Offset(0f, viewport.nodeHeight.dp.toPx() / 2f * scale)
+            val height = label.height * scale
+            val middle = bottom.y - height / 2f
+            addRoundRect(RoundRect(bottom.x - width, middle - height / 2f * grown, bottom.x + width, middle + height / 2f * grown, CornerRadius(height / 2f)))
+        }
     }
 }
 
