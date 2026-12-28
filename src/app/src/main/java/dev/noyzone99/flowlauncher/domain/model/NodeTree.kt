@@ -1,8 +1,7 @@
 package dev.noyzone99.flowlauncher.domain.model
 
 const val MAX_FAVORITES = 8
-const val MAX_FLOW_SIBLINGS = 6
-const val MAX_WIDE_FLOW_SIBLINGS = 8
+const val MAX_FLOW_SIBLINGS = 10
 const val MAX_RECENTS = 5
 const val MAX_FOLDER_NAME = 24
 
@@ -13,9 +12,6 @@ data class TreeLimits(val root: Int, val nested: Int) {
     companion object {
         val Home = TreeLimits(root = MAX_FAVORITES, nested = MAX_FAVORITES)
         val Flow = TreeLimits(root = MAX_FLOW_SIBLINGS, nested = MAX_FLOW_SIBLINGS)
-
-        /** Experimental. */
-        val WideFlow = TreeLimits(root = MAX_WIDE_FLOW_SIBLINGS, nested = MAX_WIDE_FLOW_SIBLINGS)
     }
 }
 
@@ -84,6 +80,12 @@ object NodeTree {
             is Folder -> target.children.any { it.key == source.key } || target.children.size < nestedLimit
             is AppShortcut -> source is AppShortcut
         }
+    }
+
+    /** Folders of the level where an app can be put. */
+    fun hosts(level: List<LauncherNode>, key: String, nestedLimit: Int): List<Folder> {
+        val from = level.indexOfFirst { it.key == key }
+        return level.filterIndexed { to, _ -> canMerge(level, from, to, nestedLimit) }.filterIsInstance<Folder>()
     }
 
     fun merge(

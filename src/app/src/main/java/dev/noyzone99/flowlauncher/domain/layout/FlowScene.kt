@@ -7,7 +7,6 @@ import dev.noyzone99.flowlauncher.domain.gesture.toRad
 import dev.noyzone99.flowlauncher.domain.model.Folder
 import dev.noyzone99.flowlauncher.domain.model.Hand
 import dev.noyzone99.flowlauncher.domain.model.LauncherNode
-import dev.noyzone99.flowlauncher.domain.model.MAX_FLOW_SIBLINGS
 import dev.noyzone99.flowlauncher.domain.model.NodeTree
 import kotlin.math.abs
 import kotlin.math.cos
@@ -44,6 +43,8 @@ data class SceneNode(
     val index: Int,
     val role: Role,
     val center: Offset,
+    /** Width of the element with its label, smaller on the fullest levels. */
+    val width: Float = FlowScene.NODE_WIDTH,
 ) {
     enum class Role {
         /** First level, unfolding from the seed. */
@@ -211,6 +212,11 @@ class FlowScene private constructor(
 
     companion object {
         const val TRUNK_SCALE = 0.76f
+        const val NODE_WIDTH = 74f
+
+        /** Most elements whose labels fit on one arc, and on two arcs with the shape of a single one. */
+        private const val SINGLE_ARC = 6
+        private const val TWO_ARCS = 8
 
         /** Half of the widest label, with some room. */
         private const val DOCK_WIDTH = 41f
@@ -236,25 +242,39 @@ class FlowScene private constructor(
         /** Tips of the branched seed, tilted towards the area where the first level appears. */
         fun seedOffsets(count: Int, hand: Hand, radius: Float = SEED_RADIUS): List<Offset> {
             val middle = if (hand == Hand.Left) -45f else -135f
-            val crowded = count > MAX_FLOW_SIBLINGS
+            val crowded = count > SINGLE_ARC
             val spread = if (count <= 1) 0f else if (crowded) 100f else 86f
             val length = if (crowded) radius * 1.1f else radius
             return List(count) { index ->
                 val angle = (middle + if (count <= 1) 0f else index * spread / (count - 1) - spread / 2f).toRad()
-                Offset(cos(angle) * length, sin(angle) * length)
+                // Too many tips to stay side by side.
+                val reach = if (count > TWO_ARCS && index % 2 == 0) length * 0.76f else length
+                Offset(cos(angle) * reach, sin(angle) * reach)
             }
         }
 
-        /** Centers of a level. Its labels do not fit on a single arc beyond [MAX_FLOW_SIBLINGS]. */
-        private fun centers(count: Int, viewport: FlowViewport, top: Float, bottom: Float, margin: Float): List<Offset> {
-            if (count <= MAX_FLOW_SIBLINGS) return Arcs.fan(count, viewport.width, top, bottom, viewport.hand, margin)
+        /** Places of the elements of a level, and the width that each one can take. */
+        private class Places(val centers: List<Offset>, val width: Float = NODE_WIDTH)
+
+        private fun places(count: Int, viewport: FlowViewport, top: Float, bottom: Float, margin: Float): Places {
+            if (count <= SINGLE_ARC) return Places(Arcs.fan(count, viewport.width, top, bottom, viewport.hand, margin))
+            if (count <= TWO_ARCS) {
+                return Places(spaced(viewport, top, bottom, LABEL_WIDTH) { Arcs.staggered(count, viewport.width, top, bottom, viewport.hand, margin, it) })
+            }
+            val side = minOf(margin, NODE_WIDTH / 2f)
+            val step = (viewport.width - 2f * side) / (count - 1)
+            val width = minOf(NODE_WIDTH, 2f * step - STAGGER_GAP)
+            return Places(spaced(viewport, top, bottom, width - 0.1f) { Arcs.packed(count, step, top, bottom, viewport.hand, side, it) }, width)
+        }
+
+        private fun spaced(viewport: FlowViewport, top: Float, bottom: Float, width: Float, arrange: (row: Float) -> List<Offset>): List<Offset> {
             // The two arcs are as close as the elements allow, or at the distance that keeps them furthest apart.
             var best = emptyList<Offset>()
             var most = Float.NEGATIVE_INFINITY
             var row = 0f
             while (row <= bottom - top) {
-                val arcs = Arcs.staggered(count, viewport.width, top, bottom, viewport.hand, margin, row)
-                val gap = gap(arcs, viewport.nodeHeight)
+                val arcs = arrange(row)
+                val gap = gap(arcs, width, viewport.nodeHeight)
                 if (gap > most) { best = arcs; most = gap }
                 if (gap >= STAGGER_GAP) break
                 row += 4f
@@ -263,11 +283,11 @@ class FlowScene private constructor(
         }
 
         /** Smallest space between two elements with their labels, negative when they overlap. */
-        private fun gap(centers: List<Offset>, height: Float): Float {
+        private fun gap(centers: List<Offset>, width: Float, height: Float): Float {
             var smallest = Float.POSITIVE_INFINITY
             for (i in centers.indices) for (j in 0 until i) {
                 val away = centers[i] - centers[j]
-                smallest = minOf(smallest, maxOf(abs(away.x) - LABEL_WIDTH, abs(away.y) - height))
+                smallest = minOf(smallest, maxOf(abs(away.x) - width, abs(away.y) - height))
             }
             return smallest
         }
@@ -275,20 +295,20 @@ class FlowScene private constructor(
         fun build(roots: List<LauncherNode>, path: List<String>, viewport: FlowViewport): FlowScene {
             val span = maxOf(210f, viewport.origin.y - viewport.top)
             val margin = viewport.iconSize / 2f + 13f
-            val rootCenters = centers(
+            val rootPlaces = places(
                 roots.size,
                 viewport,
                 top = viewport.origin.y - span * 0.50f,
                 bottom = viewport.origin.y - span * 0.18f,
                 margin = margin,
             )
-            val rootNodes = roots.mapIndexed { i, node -> SceneNode(node, 0, i, SceneNode.Role.Root, rootCenters[i]) }
+            val rootNodes = roots.mapIndexed { i, node -> SceneNode(node, 0, i, SceneNode.Role.Root, rootPlaces.centers[i], rootPlaces.width) }
             val folders = NodeTree.foldersOn(roots, path)
             val seeds = seedOffsets(roots.size, viewport.hand)
             val activeRoot = folders.firstOrNull()?.let { open -> rootNodes.first { it.node === open } }
                 ?: return FlowScene(viewport, seeds, rootNodes, null, null, null, null)
 
-            val rootTop = rootCenters.minOf { it.y }
+            val rootTop = rootPlaces.centers.minOf { it.y }
             val trunkCenter = Offset(activeRoot.center.x, rootTop - viewport.nodeHeight * 1.12f)
             val junction = Offset(activeRoot.center.x, rootTop - viewport.nodeHeight * (0.5f + HUB_GAP))
 
@@ -297,8 +317,8 @@ class FlowScene private constructor(
                 // Deeper levels leave space for the trunk, but keep the same shape.
                 val limit = trunkCenter.y - viewport.nodeHeight * 1.25f
                 val arch = (limit - first).coerceIn(20f, 210f)
-                val centers = centers(folder.children.size, viewport, first, first + arch, margin)
-                return folder.children.mapIndexed { i, node -> SceneNode(node, depth, i, role, centers[i]) }
+                val places = places(folder.children.size, viewport, first, first + arch, margin)
+                return folder.children.mapIndexed { i, node -> SceneNode(node, depth, i, role, places.centers[i], places.width) }
             }
 
             val leaves = level(folders.last(), folders.size, SceneNode.Role.Leaf)
@@ -307,7 +327,7 @@ class FlowScene private constructor(
             }
             val previous = level(folders[folders.size - 2], folders.size - 1, SceneNode.Role.Outgoing)
             val opened = previous.first { it.node === folders.last() }
-            val trunk = opened.copy(role = SceneNode.Role.Trunk, center = trunkCenter)
+            val trunk = opened.copy(role = SceneNode.Role.Trunk, center = trunkCenter, width = NODE_WIDTH)
             val oldTrunk = folders.getOrNull(folders.size - 2)?.takeIf { folders.size > 2 }?.let {
                 SceneNode(it, folders.size - 2, 0, SceneNode.Role.OutgoingTrunk, trunkCenter)
             }

@@ -80,8 +80,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent) {
-        val mode = intent.getStringExtra(EXTRA_EDIT)?.let { name -> HomeMode.entries.firstOrNull { it.name == name } }
-        requests.trySend(if (mode == null) HomeRequest.Reset else HomeRequest.Edit(mode))
+        val name = intent.getStringExtra(EXTRA_EDIT)
+        val mode = HomeMode.entries.firstOrNull { it.name == name }
+        requests.trySend(if (name == EDIT_FLOW) HomeRequest.EditFlow else if (mode == null) HomeRequest.Reset else HomeRequest.Edit(mode))
     }
 
     companion object {
@@ -90,7 +91,8 @@ class MainActivity : ComponentActivity() {
         /** Settings of a widget already placed: whatever the result, it stays where it is. */
         const val REQUEST_WIDGET_SETTINGS = 4108
 
-        /** Name of the [HomeMode] to open. */
+        /** Name of the [HomeMode] to open, or [EDIT_FLOW]. */
         const val EXTRA_EDIT = "dev.noyzone99.flowlauncher.EDIT"
+        const val EDIT_FLOW = "Flow"
     }
 }

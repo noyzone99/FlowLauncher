@@ -5,6 +5,8 @@ import dev.noyzone99.flowlauncher.domain.editor.TreeEditor
 import dev.noyzone99.flowlauncher.domain.model.AppKey
 import dev.noyzone99.flowlauncher.domain.model.AppShortcut
 import dev.noyzone99.flowlauncher.domain.model.Folder
+import dev.noyzone99.flowlauncher.domain.model.MAX_FLOW_SIBLINGS
+import dev.noyzone99.flowlauncher.domain.model.NodeTree
 import dev.noyzone99.flowlauncher.domain.model.TreeLimits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -24,10 +26,10 @@ class TreeEditorTest {
 
     @Test
     fun `a full level refuses a new app but reuses the slot of a missing one`() {
-        val five = List(5) { app("app$it") }
+        val almost = List(MAX_FLOW_SIBLINGS - 1) { app("app$it") }
         val add = NodeEdit.Add(listOf(app("new")))
-        assertNull(editor.apply(five + app("last"), emptyList(), add))
-        assertEquals(five + app("new"), editor.apply(five + gone, emptyList(), add))
+        assertNull(editor.apply(almost + app("last"), emptyList(), add))
+        assertEquals(almost + app("new"), editor.apply(almost + gone, emptyList(), add))
     }
 
     @Test
@@ -46,13 +48,24 @@ class TreeEditorTest {
     }
 
     @Test
+    fun `an app can only go into the folders of its level with room`() {
+        val full = Folder("full", "Full", List(MAX_FLOW_SIBLINGS) { app("app$it") })
+        val free = Folder("free", "Free", listOf(app("b")))
+        val level = listOf(app("a"), full, app("c"), free)
+        assertEquals(listOf(free), NodeTree.hosts(level, app("a").key, MAX_FLOW_SIBLINGS))
+        assertEquals(emptyList<Folder>(), NodeTree.hosts(level, app("missing").key, MAX_FLOW_SIBLINGS))
+        // Where the app already is, there is nothing to make room for.
+        assertEquals(listOf(full, free), NodeTree.hosts(level + app("app0"), app("app0").key, MAX_FLOW_SIBLINGS))
+    }
+
+    @Test
     fun `raising goes up one level and swaps when it is full`() {
         val inner = Folder("in", "In", listOf(app("x"), app("y")))
         val roots = listOf(Folder("out", "Out", listOf(app("a"), inner)))
         val raised = editor.apply(roots, listOf("out", "in"), NodeEdit.Raise(app("x").key))
         assertEquals(listOf(Folder("out", "Out", listOf(app("a"), inner.copy(children = listOf(app("y"))), app("x")))), raised)
 
-        val full = listOf(Folder("out", "Out", List(5) { app("a$it") } + inner))
+        val full = listOf(Folder("out", "Out", List(MAX_FLOW_SIBLINGS - 1) { app("a$it") } + inner))
         assertNull(editor.apply(full, listOf("out", "in"), NodeEdit.Raise(app("x").key)))
         val swapped = editor.apply(full, listOf("out", "in"), NodeEdit.Raise(app("x").key, app("a0").key))
         val children = (swapped!!.single() as Folder).children
@@ -63,8 +76,8 @@ class TreeEditorTest {
 
     @Test
     fun `the last app raised takes the place of its folder`() {
-        val roots = List(5) { app("a$it") } + Folder("in", "In", listOf(app("x")))
-        assertEquals(List(5) { app("a$it") } + app("x"), editor.apply(roots, listOf("in"), NodeEdit.Raise(app("x").key)))
+        val roots = List(MAX_FLOW_SIBLINGS - 1) { app("a$it") } + Folder("in", "In", listOf(app("x")))
+        assertEquals(List(MAX_FLOW_SIBLINGS - 1) { app("a$it") } + app("x"), editor.apply(roots, listOf("in"), NodeEdit.Raise(app("x").key)))
     }
 
     @Test

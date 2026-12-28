@@ -13,14 +13,9 @@ import dev.noyzone99.flowlauncher.domain.model.TreeLimits
 import java.util.UUID
 
 /** The two independent structures that can be customized. */
-enum class LauncherTree {
-    Home,
-    Flow;
-
-    fun limits(config: LauncherConfig): TreeLimits = when (this) {
-        Home -> TreeLimits.Home
-        Flow -> if (config.preferences.wideFlow) TreeLimits.WideFlow else TreeLimits.Flow
-    }
+enum class LauncherTree(val limits: TreeLimits) {
+    Home(TreeLimits.Home),
+    Flow(TreeLimits.Flow);
 
     fun roots(config: LauncherConfig): List<LauncherNode> = when (this) {
         Home -> config.home.favorites
@@ -41,7 +36,7 @@ class TreeRepository(private val context: Context, private val store: ConfigStor
     fun apply(tree: LauncherTree, path: List<String>, edit: NodeEdit): Boolean {
         val name = context.getString(if (tree == LauncherTree.Home) R.string.new_folder else R.string.new_branch)
         val config = store.config.value ?: return false
-        val editor = TreeEditor(tree.limits(config), isAvailable) { Folder(UUID.randomUUID().toString(), name, it) }
+        val editor = TreeEditor(tree.limits, isAvailable) { Folder(UUID.randomUUID().toString(), name, it) }
         val roots = editor.apply(tree.roots(config), path, edit) ?: return false
         store.update { current ->
             val updated = tree.withRoots(current, roots)

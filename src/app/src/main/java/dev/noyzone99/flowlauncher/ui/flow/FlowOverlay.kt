@@ -94,8 +94,6 @@ import dev.noyzone99.flowlauncher.ui.theme.LocalWallpaperPalette
 import kotlin.math.PI
 import kotlin.math.atan2
 
-internal val FlowNodeWidth = 74.dp
-
 /**
  * Branches of the Flow, thinner towards the apps. On the Home, where `fold` is zero, the same curves
  * draw the seed. The chosen one is filled from the corner to its app, unless [choosing] is false.
@@ -201,6 +199,7 @@ internal fun Offset.toPx(density: Density) = this * density.density
 /**
  * Elements, heading and controls of the open Flow. Touches are handled by the gesture engine. When
  * [replaced], the current level is drawn by [editor], between the other elements and the controls.
+ * [branches] tells how much of the elements is there, less than all of them behind the grid.
  */
 @Composable
 fun FlowContent(
@@ -210,6 +209,7 @@ fun FlowContent(
     modifier: Modifier = Modifier,
     editing: Boolean = false,
     replaced: Boolean = false,
+    branches: () -> Float = { 1f },
     editor: @Composable () -> Unit = {},
     onEdit: (() -> Unit)? = null,
 ) {
@@ -219,12 +219,14 @@ fun FlowContent(
     if (!visible || scene == null || viewport == null) return
     Box(modifier.fillMaxSize()) {
         val depth by remember(controller) { derivedStateOf { controller.state.path.size } }
-        for (node in scene.nodes) key(node.key) {
-            if (!replaced || node.depth != depth) FlowNode(controller, scene, viewport, node, editing)
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = branches() }) {
+            for (node in scene.nodes) key(node.key) {
+                if (!replaced || node.depth != depth) FlowNode(controller, scene, viewport, node, editing)
+            }
         }
         editor()
         FlowHeader(controller, topInset, title, editing, onEdit)
-        if (controller.roots.isEmpty()) {
+        if (controller.roots.isEmpty() && !editing) {
             Text(
                 stringResource(R.string.flow_empty),
                 Modifier.align(Alignment.Center).padding(40.dp).graphicsLayer { alpha = controller.state.fold },
@@ -254,7 +256,7 @@ private fun FlowNode(controller: FlowController, scene: FlowScene, viewport: Flo
 
     Column(
         modifier = Modifier
-            .requiredSize(FlowNodeWidth, height)
+            .requiredSize(item.width.dp, height)
             .graphicsLayer {
                 val state = controller.state
                 val place = scene.place(item, state.fold, state.child)
@@ -301,7 +303,7 @@ private fun FlowNode(controller: FlowController, scene: FlowScene, viewport: Flo
         ItemLabel(
             text = name,
             color = lerp(colors.onSurface, colors.primary, focus.coerceIn(0f, 1f)),
-            modifier = Modifier.padding(top = 7.dp).requiredWidth(FlowNodeWidth),
+            modifier = Modifier.padding(top = 7.dp).requiredWidth(item.width.dp),
             shadow = LocalPanelShadow.current,
         )
     }

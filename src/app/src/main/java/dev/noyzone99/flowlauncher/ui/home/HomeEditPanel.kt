@@ -37,10 +37,17 @@ import dev.noyzone99.flowlauncher.R
 
 class PanelAction(val icon: ImageVector, val label: String, val enabled: Boolean = true, val onClick: () -> Unit)
 
-/** Contextual panel of the edit modes. It describes the selection and offers its actions. */
+/** Contextual panel of the edit modes. It describes the selection and offers its actions, above an optional [footer]. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun EditPanel(title: String, subtitle: String, actions: List<PanelAction>, onDone: () -> Unit, modifier: Modifier = Modifier) {
+fun EditPanel(
+    title: String,
+    subtitle: String,
+    actions: List<PanelAction>,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    footer: @Composable () -> Unit = {},
+) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier.padding(horizontal = 16.dp).fillMaxWidth(),
@@ -91,6 +98,7 @@ fun EditPanel(title: String, subtitle: String, actions: List<PanelAction>, onDon
                     }
                 }
             }
+            footer()
         }
     }
 }

@@ -20,6 +20,10 @@ enum class ThemeMode { System, Light, Dark }
 @Serializable
 enum class Accent { Dynamic, Sage, Ocean, Lagoon, Lavender, Orchid, Coral, Amber, Graphite }
 
+/** Where the Flow is edited: on its own branches, or on a grid. */
+@Serializable
+enum class FlowEditor { Visual, Grid }
+
 /** How the folders of the Home open: a panel with a grid, or a wedge in the corner of the hand. */
 @Serializable
 enum class FolderView {
@@ -60,8 +64,8 @@ data class LauncherPreferences(
     /** A swipe down on the Home opens the notifications. */
     val swipeDownShade: Boolean = true,
     val haptics: Boolean = true,
-    /** Experimental: more elements on every level of the Flow, edited in place like the favorites. */
-    val wideFlow: Boolean = false,
+    /** Last editor chosen for the Flow. */
+    val flowEditor: FlowEditor = FlowEditor.Visual,
     val setupCompleted: Boolean = false,
 ) {
     fun sanitized() = copy(
@@ -98,8 +102,7 @@ data class LauncherConfig(
                 TreeLimits.Home.copy(root = Int.MAX_VALUE),
             ).filterIsInstance<Folder>().filter { parked -> home.favorites.none { it.key == parked.key } },
         ),
-        // Always the widest: turning the experiment off must not lose anything.
-        flow = NodeTree.sanitize(flow, TreeLimits.WideFlow),
+        flow = NodeTree.sanitize(flow, TreeLimits.Flow),
         widgets = WidgetGrid.sanitize(widgets),
         clock = clock.sanitized(),
         recents = recents.distinct().take(MAX_RECENTS),

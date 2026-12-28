@@ -17,7 +17,6 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import dev.noyzone99.flowlauncher.MainActivity
-import dev.noyzone99.flowlauncher.data.LauncherTree
 import dev.noyzone99.flowlauncher.domain.model.LauncherConfig
 import dev.noyzone99.flowlauncher.services
 import dev.noyzone99.flowlauncher.ui.common.LauncherEnvironment
@@ -32,7 +31,7 @@ import kotlinx.serialization.Serializable
 private data object MainRoute : NavKey
 
 @Serializable
-private data class EditorRoute(val tree: LauncherTree) : NavKey
+private data object FavoritesRoute : NavKey
 
 @Serializable
 private data object PracticeRoute : NavKey
@@ -47,36 +46,30 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val tree = LauncherTree.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_TREE) }
-        val start = if (tree != null) EditorRoute(tree) else MainRoute
         setContent {
             LauncherEnvironment(services) { config ->
                 SystemBars(darkIcons = !isDarkTheme(config.preferences.themeMode))
-                SettingsNavigation(config, start, onExit = ::finish, onEditWidgets = ::editWidgets)
+                SettingsNavigation(config, onExit = ::finish, onEditHome = ::editHome)
             }
         }
     }
 
-    private fun editWidgets() {
-        startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_EDIT, HomeMode.EditWidgets.name))
+    /** Leaves for the Home, where [what] is edited in its own place. */
+    private fun editHome(what: String) {
+        startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_EDIT, what))
         finish()
     }
 
     companion object {
-        private const val EXTRA_TREE = "dev.noyzone99.flowlauncher.TREE"
-
         /** The settings from their first screen, whatever was left open in them. */
         fun main(context: Context): Intent =
             Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
-
-        /** Opens the editor of [tree] alone: going back returns to the Home. */
-        fun editor(context: Context, tree: LauncherTree): Intent = main(context).putExtra(EXTRA_TREE, tree.name)
     }
 }
 
 @Composable
-private fun SettingsNavigation(config: LauncherConfig, start: NavKey, onExit: () -> Unit, onEditWidgets: () -> Unit) {
-    val stack = rememberNavBackStack(start)
+private fun SettingsNavigation(config: LauncherConfig, onExit: () -> Unit, onEditHome: (String) -> Unit) {
+    val stack = rememberNavBackStack(MainRoute)
     fun back() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex) else onExit()
     }
@@ -91,14 +84,15 @@ private fun SettingsNavigation(config: LauncherConfig, start: NavKey, onExit: ()
                 SettingsScreen(
                     config = config,
                     onBack = onExit,
-                    onEditor = { stack.add(EditorRoute(it)) },
-                    onWidgets = onEditWidgets,
+                    onFavorites = { stack.add(FavoritesRoute) },
+                    onWidgets = { onEditHome(HomeMode.EditWidgets.name) },
+                    onFlow = { onEditHome(MainActivity.EDIT_FLOW) },
                     onPractice = { stack.add(PracticeRoute) },
                     onWizard = { stack.add(WizardRoute) },
                     onGuide = { stack.add(GuideRoute) },
                 )
             }
-            entry<EditorRoute> { route -> TreeEditorScreen(route.tree, config, ::back) }
+            entry<FavoritesRoute> { FavoritesScreen(config, ::back) }
             entry<PracticeRoute> { PracticeScreen(config, ::back) }
             entry<GuideRoute> { WelcomeScreen(config.preferences.hand, firstRun = false, onDone = ::back) }
             entry<WizardRoute> { SetupWizard(config, firstRun = false, onClose = ::back) }

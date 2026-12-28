@@ -58,7 +58,7 @@ class NodeTreeTest {
             listOf(folder("f", app("x")), app("y")),
             NodeTree.moveOut(roots, listOf("f"), 1, TreeLimits.Flow),
         )
-        val full = listOf(folder("f", app("x"), app("z"))) + apps(5)
+        val full = listOf(folder("f", app("x"), app("z"))) + apps(MAX_FLOW_SIBLINGS - 1)
         assertNull(NodeTree.moveOut(full, listOf("f"), 0, TreeLimits.Flow))
     }
 
@@ -72,16 +72,16 @@ class NodeTreeTest {
 
     @Test
     fun sanitizeRestoresInvariants() {
-        val broken = apps(9) + app("app0") + folder("f", app("x"), app("x"))
-        assertEquals(6, NodeTree.sanitize(broken, TreeLimits.Flow).size)
+        val broken = apps(12) + app("app0") + folder("f", app("x"), app("x"))
+        assertEquals(MAX_FLOW_SIBLINGS, NodeTree.sanitize(broken, TreeLimits.Flow).size)
         val clean = NodeTree.sanitize(listOf(folder("f", app("x"), app("x"), folder("f"))), TreeLimits.Flow)
         assertEquals(listOf(folder("f", app("x"))), clean)
     }
 
     @Test
-    fun aFlowFilledDuringTheExperimentIsNeverCut() {
-        val config = LauncherConfig(flow = apps(8))
-        assertEquals(8, config.sanitized().flow.size)
+    fun aFullFlowIsNeverCut() {
+        val config = LauncherConfig(flow = apps(MAX_FLOW_SIBLINGS))
+        assertEquals(MAX_FLOW_SIBLINGS, config.sanitized().flow.size)
     }
 
     @Test

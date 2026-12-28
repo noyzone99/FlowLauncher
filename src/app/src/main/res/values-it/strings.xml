@@ -12,7 +12,7 @@
     <string name="home">Home</string>
     <string name="flow_title">Flow</string>
     <string name="flow_open">Apri Flow</string>
-    <string name="flow_empty">Il tuo Flow è vuoto. Aggiungi app e rami dalle impostazioni.</string>
+    <string name="flow_empty">Il tuo Flow è vuoto. Tocca la matita per aggiungere app e rami.</string>
     <string name="flow_release_to_open">Rilascia per aprire %1$s</string>
     <string name="flow_branch_selected">%1$s, ramo</string>
     <string name="all_apps">Tutte le app</string>
@@ -153,6 +153,12 @@
     <string name="player_separate">Separa i player</string>
     <string name="player_separate_text">Uno per ogni app, da scorrere di lato</string>
     <string name="wrap">In cartella</string>
+    <string name="move_to_folder">Sposta in una cartella</string>
+    <string name="move_to_folder_text">Scegli dove mettere %1$s</string>
+    <string name="moved_to_folder">%1$s ora è in %2$s</string>
+    <string name="create_folder">Nuova cartella</string>
+    <string name="editor_visual">Visuale</string>
+    <string name="editor_grid">Griglia</string>
     <string name="extract">Estrai</string>
     <string name="extracted">%1$s ora è nella Home</string>
     <string name="swapped">%1$s ora è nella Home, %2$s in %3$s</string>
@@ -220,8 +226,6 @@
     <string name="folder_view_panel">Pannello</string>
     <string name="settings_widgets_text">Aggiungi, sposta e ridimensiona</string>
     <string name="settings_flow_text">Rami, ordine e contenuti</string>
-    <string name="settings_wide_flow">Flow esteso (sperimentale)</string>
-    <string name="settings_wide_flow_text">Fino a 8 elementi per livello, da modificare sul posto come i preferiti: tieni premuto per iniziare</string>
     <string name="settings_practice">Prova Flow</string>
     <string name="settings_practice_text">Esercitati senza aprire alcuna app</string>
     <string name="settings_hand">Mano dominante</string>

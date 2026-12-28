@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -127,6 +128,7 @@ import dev.noyzone99.flowlauncher.ui.flow.FlowContent
 import dev.noyzone99.flowlauncher.ui.flow.FlowController
 import dev.noyzone99.flowlauncher.ui.flow.FlowDock
 import dev.noyzone99.flowlauncher.ui.flow.FlowEditActions
+import dev.noyzone99.flowlauncher.ui.flow.FlowEditGrid
 import dev.noyzone99.flowlauncher.ui.flow.FlowEditLayer
 import dev.noyzone99.flowlauncher.ui.flow.FlowEditNodes
 import dev.noyzone99.flowlauncher.ui.flow.FlowGraph
@@ -155,6 +157,7 @@ sealed interface HomeRequest {
     /** Home pressed: back to the ordinary screen, whatever is open. */
     data object Reset : HomeRequest
     data class Edit(val mode: HomeMode) : HomeRequest
+    data object EditFlow : HomeRequest
 }
 
 /** Element the app picker has to fill. */
@@ -189,6 +192,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
     var folderEditing by remember { mutableStateOf(false) }
     var folderSelection by remember { mutableStateOf<String?>(null) }
     var swapping by remember { mutableStateOf<SwapRequest?>(null) }
+    var moving by remember { mutableStateOf<AppShortcut?>(null) }
     var picker by remember { mutableStateOf<PickerRequest?>(null) }
     var pickingWidget by remember { mutableStateOf(false) }
     var styling by remember { mutableStateOf<BuiltInWidget?>(null) }
@@ -219,7 +223,8 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
     }
     flowHolder[0] = flow
     val flowEdit = rememberFlowEditState(flow)
-    val flowLimits = LauncherTree.Flow.limits(config)
+    val flowLimits = LauncherTree.Flow.limits
+    var flowRequested by remember { mutableStateOf(false) }
 
     fun leaveEditing() {
         mode = HomeMode.Normal
@@ -233,12 +238,14 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         folderEditing = false
         folderSelection = null
         swapping = null
+        moving = null
         picker = null
         pickingWidget = false
         styling = null
         renaming = null
         menuAt = null
         flowEdit.stop()
+        flowRequested = false
         flow.reset()
         drawer.hide()
     }
@@ -280,6 +287,11 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         }
     }
 
+    /** Puts an app in a folder of the Home, or in a new one when there is none. */
+    fun moveToFolder(app: AppShortcut) {
+        if (NodeTree.hosts(favorites, app.key, TreeLimits.Home.nested).isEmpty()) wrap(app) else moving = app
+    }
+
     /** Takes an element of a folder to the Home, asking who makes room for it when needed. */
     fun extract(path: List<String>, node: LauncherNode) {
         val room = favorites.size < MAX_FAVORITES || favorites.any { it.key == node.key } || NodeTree.leavesNothing(favorites, path, node.key)
@@ -319,13 +331,18 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         onMessage = ::message,
         onRename = { path, name -> services.trees.rename(LauncherTree.Flow, path, name) },
         onInfo = { services.launcher.showDetails(it) },
+        onEditor = { editor -> services.store.update { it.copy(preferences = it.preferences.copy(flowEditor = editor)) } },
         nameOf = ::nameOf,
     )
 
     LaunchedEffect(requests) {
         requests.collect { request ->
             closeEverything()
-            if (request is HomeRequest.Edit) mode = request.mode
+            when (request) {
+                is HomeRequest.Edit -> mode = request.mode
+                HomeRequest.EditFlow -> flowRequested = true
+                HomeRequest.Reset -> Unit
+            }
         }
     }
     // Nothing stays pending behind another app: no half-open level, armed app or drag.
@@ -354,6 +371,13 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             flow.configure(flowRoots, geometry.profile(config.gestureProfile, density.density), geometry.corner, geometry.viewport())
             onDispose { }
         }
+        // Only here the Flow has its geometry, also when the request starts the launcher.
+        LaunchedEffect(flowRequested) {
+            if (!flowRequested) return@LaunchedEffect
+            flowRequested = false
+            flow.open()
+            flowEdit.start(preferences.flowEditor)
+        }
         val placed = remember(geometry, favorites.size) { geometry.favorites(favorites.size) }
         val slots = remember(placed, density) { iconSlots(placed.centers, placed.itemSize, placed.iconSize, density.density) }
         val zones = remember(geometry, config.widgets) {
@@ -374,7 +398,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                     drawer = drawer,
                     zones = zones,
                     enabled = mode == HomeMode.Normal && !folderOpen && !drawer.visible && menuAt == null && !flowEdit.editing,
-                    holdable = preferences.wideFlow,
+                    holdable = true,
                     onSwipeDown = if (preferences.swipeDownShade) ({ SystemIntents.expandNotifications(context) }) else null,
                 )
                 // While editing the whole allowance goes to the handles of the widgets.
@@ -470,9 +494,10 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                         .graphicsLayer { alpha = flow.state.fold.coerceIn(0f, 1f) * panel.opacity }
                         .background(panel.scheme.surfaceContainer),
                 )
+                val branches by animateFloatAsState(if (flowEdit.grid) 0f else 1f, motion.defaultEffectsSpec(), label = "branches")
                 FlowGraph(
                     flow,
-                    Modifier.graphicsLayer { alpha = 1f - (drawer.progress * 2f).coerceIn(0f, 1f) },
+                    Modifier.graphicsLayer { alpha = branches * (1f - (drawer.progress * 2f).coerceIn(0f, 1f)) },
                     seedVisible = mode == HomeMode.Normal,
                     choosing = !flowEdit.editing,
                 )
@@ -481,11 +506,12 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                     flow, status, stringResource(R.string.flow_title),
                     editing = flowEdit.editing,
                     replaced = flowEdit.editing && flowEdit.settled,
-                    editor = { if (preferences.wideFlow) FlowEditNodes(flow, flowEdit, flowLimits, flowActions) },
-                ) {
-                    if (preferences.wideFlow) flowEdit.start()
-                    else SystemIntents.start(context, SettingsActivity.editor(context, LauncherTree.Flow))
-                }
+                    branches = { branches },
+                    editor = {
+                        if (flowEdit.grid) FlowEditGrid(flow, flowEdit, flowLimits, top = status + 80.dp, flowActions)
+                        else FlowEditNodes(flow, flowEdit, flowLimits, flowActions)
+                    },
+                ) { flowEdit.start(preferences.flowEditor) }
                 if (!flowEdit.editing) FlowDock(
                     flow, recents,
                     onLaunch = { launch(it, null) },
@@ -505,7 +531,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             )
         }
 
-        if (preferences.wideFlow) FlowEditLayer(flow, flowEdit, flowLimits, top = status + 80.dp, flowActions)
+        FlowEditLayer(flow, flowEdit, flowLimits, top = status + 80.dp, flowActions)
 
         // Editing panels take the half of the screen that is not being edited.
         AnimatedVisibility(
@@ -530,7 +556,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                             add(PanelAction(PanelIcons.Rename, stringResource(R.string.rename)) { renaming = listOf(selected.id) })
                         }
                         is AppShortcut -> {
-                            add(PanelAction(PanelIcons.Wrap, stringResource(R.string.wrap)) { wrap(selected) })
+                            add(PanelAction(PanelIcons.Wrap, stringResource(R.string.wrap)) { moveToFolder(selected) })
                             add(PanelAction(PanelIcons.Replace, stringResource(R.string.replace)) { picker = PickerRequest.Replace(selected.key) })
                             add(PanelAction(PanelIcons.Info, stringResource(R.string.info)) { services.launcher.showDetails(selected.app) })
                         }
@@ -724,7 +750,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                 .padding(
                     bottom = when {
                         mode == HomeMode.EditWidgets -> panelHeight + 20.dp
-                        flowEdit.editing && flowEdit.path.isNotEmpty() -> flowEdit.covered + 20.dp
+                        flowEdit.grid || flowEdit.editing && flowEdit.path.isNotEmpty() -> flowEdit.covered + 20.dp
                         else -> 8.dp
                     },
                 ),
@@ -750,15 +776,32 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
             )
         }
         swapping?.let { request ->
-            SwapSheet(
+            NodeSheet(
+                title = stringResource(R.string.swap_title),
                 text = stringResource(R.string.swap_text, request.node.label(), request.folder),
-                favorites = favorites.filterIsInstance<AppShortcut>(),
+                nodes = favorites.filterIsInstance<AppShortcut>(),
                 onDismiss = { swapping = null },
                 onPick = { chosen ->
                     swapping = null
                     if (edit(request.path, NodeEdit.Extract(request.node.key, chosen.key))) {
                         folderSelection = null
                         undoable(resources.getString(R.string.swapped, nameOf(request.node), nameOf(chosen), request.folder))
+                    }
+                },
+            )
+        }
+        moving?.let { app ->
+            NodeSheet(
+                title = stringResource(R.string.move_to_folder),
+                text = stringResource(R.string.move_to_folder_text, app.label()),
+                nodes = NodeTree.hosts(favorites, app.key, TreeLimits.Home.nested),
+                onDismiss = { moving = null },
+                onNew = { moving = null; wrap(app) },
+                onPick = { host ->
+                    moving = null
+                    if (edit(emptyList(), NodeEdit.Merge(app.key, host.key))) {
+                        selectedKey = host.key
+                        undoable(resources.getString(R.string.moved_to_folder, nameOf(app), nameOf(host)))
                     }
                 },
             )
@@ -799,7 +842,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         }
 
         // The last registered handler wins: from the ordinary Home up to the topmost surface.
-        BackHandler(flow.open) { flow.back() }
+        BackHandler(flow.open) { if (flowEdit.editing && flowEdit.path.isEmpty()) flowEdit.stop() else flow.back() }
         BackHandler(mode != HomeMode.Normal) { leaveEditing() }
         BackHandler(folderOpen) {
             if (folderEditing) editFolder(false) else folderBack()

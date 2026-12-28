@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.SwipeDown
@@ -88,7 +87,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.noyzone99.flowlauncher.BuildConfig
 import dev.noyzone99.flowlauncher.R
 import dev.noyzone99.flowlauncher.ResetScope
-import dev.noyzone99.flowlauncher.data.LauncherTree
 import dev.noyzone99.flowlauncher.domain.model.Accent
 import dev.noyzone99.flowlauncher.domain.model.BACKDROP_OPACITIES
 import dev.noyzone99.flowlauncher.domain.model.FolderView
@@ -111,8 +109,9 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     config: LauncherConfig,
     onBack: () -> Unit,
-    onEditor: (LauncherTree) -> Unit,
+    onFavorites: () -> Unit,
     onWidgets: () -> Unit,
+    onFlow: () -> Unit,
     onPractice: () -> Unit,
     onWizard: () -> Unit,
     onGuide: () -> Unit,
@@ -164,7 +163,8 @@ fun SettingsScreen(
                     Icons.Rounded.AppRegistration,
                     resources.getString(R.string.settings_favorites),
                     resources.getString(R.string.home_capacity, config.home.favorites.size, MAX_FAVORITES),
-                ) { onEditor(LauncherTree.Home) }
+                    onFavorites,
+                )
                 link(Icons.Rounded.Widgets, resources.getString(R.string.widgets), resources.getString(R.string.settings_widgets_text), onWidgets)
                 row {
                     ChoiceRow(Icons.Rounded.FolderOpen, R.string.settings_folder_view, FolderView.entries, preferences.folderView, { it.label }) { value ->
@@ -173,13 +173,8 @@ fun SettingsScreen(
                 }
             }
             SettingsGroup(stringResource(R.string.flow_title)) {
-                link(Icons.Rounded.AccountTree, resources.getString(R.string.edit_flow), resources.getString(R.string.settings_flow_text)) {
-                    onEditor(LauncherTree.Flow)
-                }
+                link(Icons.Rounded.AccountTree, resources.getString(R.string.edit_flow), resources.getString(R.string.settings_flow_text), onFlow)
                 link(Icons.Rounded.TouchApp, resources.getString(R.string.settings_practice), resources.getString(R.string.settings_practice_text), onPractice)
-                switch(Icons.Rounded.Science, resources.getString(R.string.settings_wide_flow), resources.getString(R.string.settings_wide_flow_text), preferences.wideFlow) { value ->
-                    change { it.copy(wideFlow = value) }
-                }
             }
             SettingsGroup(stringResource(R.string.section_gestures)) {
                 link(

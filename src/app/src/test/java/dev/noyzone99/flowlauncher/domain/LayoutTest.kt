@@ -73,15 +73,16 @@ class LayoutTest {
     }
 
     @Test
-    fun aWideFlowKeepsItsLabelsApart() {
-        fun wide(id: String, vararg extra: Folder) = Folder(id, id, List(8 - extra.size) { app("$id$it") } + extra)
-        val roots = listOf(wide("a", wide("b"))) + List(7) { folder("r$it") }
-        for ((width, height) in displays) for (hand in Hand.entries) for (depth in 0..2) for (count in 7..8) {
+    fun aFullFlowKeepsItsLabelsApart() {
+        fun wide(id: String, vararg extra: Folder) = Folder(id, id, List(10 - extra.size) { app("$id$it") } + extra)
+        val roots = listOf(wide("a", wide("b"))) + List(9) { folder("r$it") }
+        for ((width, height) in displays) for (hand in Hand.entries) for (depth in 0..2) for (count in 7..10) {
             val icon = (width * 0.128f).coerceIn(42f, 56f)
             val viewport = FlowViewport(width, 120f, Offset(if (hand == Hand.Right) width - 36f else 36f, height - 58f), hand, icon, icon + 24f)
             val scene = FlowScene.build(roots.take(count), listOf("a", "b").take(depth), viewport)
             val name = "$count at depth $depth on ${width}x$height $hand"
-            assertApart(scene.nodes.filter { it.depth == depth }.map { Rect(it.center - Offset(35f, icon / 2 + 11f), Size(70f, icon + 22f)) }, name)
+            assertApart(scene.nodes.filter { it.depth == depth }.map { Rect(it.center - Offset(it.width / 2 - 2f, icon / 2 + 11f), Size(it.width - 4f, icon + 22f)) }, name)
+            assertTrue(name, scene.nodes.all { it.width >= icon + 10f })
             assertTrue(name, scene.nodes.all { it.center.x - icon / 2 >= 0f && it.center.x + icon / 2 <= width && it.center.y >= 120f })
             val siblings = scene.nodes.filter { it.depth == depth }.sortedBy { it.index }
             assertTrue(name, siblings.zipWithNext().all { (a, b) -> b.center.x > a.center.x })

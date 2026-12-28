@@ -51,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.noyzone99.flowlauncher.R
@@ -63,6 +62,7 @@ import dev.noyzone99.flowlauncher.domain.model.Hand
 import dev.noyzone99.flowlauncher.domain.model.LauncherConfig
 import dev.noyzone99.flowlauncher.domain.model.LauncherNode
 import dev.noyzone99.flowlauncher.domain.model.NodeTree
+import dev.noyzone99.flowlauncher.domain.model.TreeLimits
 import dev.noyzone99.flowlauncher.ui.common.LocalCatalog
 import dev.noyzone99.flowlauncher.ui.common.LocalHaptics
 import dev.noyzone99.flowlauncher.ui.common.LocalServices
@@ -74,26 +74,25 @@ import dev.noyzone99.flowlauncher.ui.editor.NodeGrid
 import dev.noyzone99.flowlauncher.ui.home.MoveOutPill
 import kotlinx.coroutines.launch
 
-/** Graphic editor of one of the trees. Home and Flow share the interaction, never the data. */
+/** Editor of the favorites and of their folders on a grid. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun TreeEditorScreen(tree: LauncherTree, config: LauncherConfig, onBack: () -> Unit) {
+fun FavoritesScreen(config: LauncherConfig, onBack: () -> Unit) {
     val services = LocalServices.current
     val catalog = LocalCatalog.current
     val haptics = LocalHaptics.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val stored = tree.roots(config)
+    val stored = config.home.favorites
     val roots = remember(stored, catalog) { NodeTree.visible(stored) { it in catalog } }
     var requested by remember { mutableStateOf(emptyList<String>()) }
     val folders = NodeTree.foldersOn(roots, requested)
     val path = folders.map { it.id }
     val level = folders.lastOrNull()?.children ?: roots
-    val limits = tree.limits(config)
-    // A level filled during the experiment keeps what it has.
-    val limit = maxOf(limits.at(path.size), level.size)
-    val title = folders.lastOrNull()?.name ?: stringResource(if (tree == LauncherTree.Home) R.string.edit_home else R.string.edit_flow)
+    val limits = TreeLimits.Home
+    val limit = limits.at(path.size)
+    val title = folders.lastOrNull()?.name ?: stringResource(R.string.edit_home)
 
     var adding by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
@@ -103,7 +102,7 @@ fun TreeEditorScreen(tree: LauncherTree, config: LauncherConfig, onBack: () -> U
         folders.last().children.size == 1 ||
         (folders.getOrNull(folders.size - 2)?.children ?: roots).size < limits.at(path.size - 1)
 
-    fun edit(edit: NodeEdit): Boolean = services.trees.apply(tree, path, edit).also { accepted ->
+    fun edit(edit: NodeEdit): Boolean = services.trees.apply(LauncherTree.Home, path, edit).also { accepted ->
         if (!accepted) {
             haptics.reject()
             snackbar.currentSnackbarData?.dismiss()
@@ -120,7 +119,7 @@ fun TreeEditorScreen(tree: LauncherTree, config: LauncherConfig, onBack: () -> U
                 resources.getString(R.string.undo),
                 duration = SnackbarDuration.Long,
             )
-            if (result == SnackbarResult.ActionPerformed) services.trees.restore(tree, config)
+            if (result == SnackbarResult.ActionPerformed) services.trees.restore(LauncherTree.Home, config)
         }
     }
 
@@ -132,10 +131,7 @@ fun TreeEditorScreen(tree: LauncherTree, config: LauncherConfig, onBack: () -> U
             MediumFlexibleTopAppBar(
                 title = { Text(title, maxLines = 1) },
                 subtitle = {
-                    Text(
-                        if (limit == Int.MAX_VALUE) pluralStringResource(R.plurals.folder_items, level.size, level.size)
-                        else stringResource(R.string.home_capacity, level.size, limit),
-                    )
+                    Text(stringResource(R.string.home_capacity, level.size, limit))
                 },
                 navigationIcon = {
                     IconButton({ if (path.isEmpty()) onBack() else requested = path.dropLast(1) }) {
@@ -164,7 +160,7 @@ fun TreeEditorScreen(tree: LauncherTree, config: LauncherConfig, onBack: () -> U
         Box(Modifier.fillMaxSize().padding(padding)) {
             val scroll = rememberScrollState()
             Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                Breadcrumbs(stringResource(if (tree == LauncherTree.Home) R.string.home else R.string.flow_title), folders) { depth ->
+                Breadcrumbs(stringResource(R.string.home), folders) { depth ->
                     requested = path.take(depth)
                 }
                 AnimatedContent(
@@ -221,16 +217,16 @@ fun TreeEditorScreen(tree: LauncherTree, config: LauncherConfig, onBack: () -> U
     if (adding) {
         AppPicker(
             title = stringResource(R.string.add_apps),
-            capacity = if (limit == Int.MAX_VALUE) catalog.apps.size else limit - level.size,
+            capacity = limit - level.size,
             excluded = remember(level) { level.map { it.key }.toSet() },
-            folders = if (tree == LauncherTree.Home && path.isEmpty()) config.home.parkedFolders else emptyList(),
+            folders = if (path.isEmpty()) config.home.parkedFolders else emptyList(),
             onDismiss = { adding = false },
             onPick = { adding = false; edit(NodeEdit.Add(it)) },
         )
     }
     if (renaming) {
         folders.lastOrNull()?.let { folder ->
-            RenameDialog(stringResource(R.string.rename_folder), folder.name, { renaming = false }) { services.trees.rename(tree, path, it) }
+            RenameDialog(stringResource(R.string.rename_folder), folder.name, { renaming = false }) { services.trees.rename(LauncherTree.Home, path, it) }
         }
     }
     removing?.let { folder ->

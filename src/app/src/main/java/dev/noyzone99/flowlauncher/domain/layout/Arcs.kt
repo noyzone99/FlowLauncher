@@ -84,10 +84,19 @@ object Arcs {
      * the order across the display stays the same. The one closest to the hand is on the higher arc.
      */
     fun staggered(count: Int, width: Float, top: Float, bottom: Float, hand: Hand, margin: Float, row: Float): List<Offset> =
-        fan(count, width, top + row, bottom, hand, margin).mapIndexed { index, center ->
-            val fromHand = if (hand == Hand.Right) count - 1 - index else index
-            if (fromHand % 2 == 0) center - Offset(0f, row) else center
-        }
+        fan(count, width, top + row, bottom, hand, margin).alternated(hand, row)
+
+    /** Like [staggered], but gentler and with the same horizontal [step] everywhere: it holds the most elements. */
+    fun packed(count: Int, step: Float, top: Float, bottom: Float, hand: Hand, margin: Float, row: Float): List<Offset> =
+        List(count) { index ->
+            val away = (if (hand == Hand.Right) count - 1 - index else index) / (count - 1f)
+            Offset(margin + step * index, top + row + (bottom - top - row) * away * away)
+        }.alternated(hand, row)
+
+    private fun List<Offset>.alternated(hand: Hand, row: Float) = mapIndexed { index, center ->
+        val fromHand = if (hand == Hand.Right) lastIndex - index else index
+        if (fromHand % 2 == 0) center - Offset(0f, row) else center
+    }
 
     private const val SAMPLES = 160
 }

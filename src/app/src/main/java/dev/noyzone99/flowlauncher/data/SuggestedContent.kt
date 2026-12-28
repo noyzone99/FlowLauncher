@@ -13,7 +13,6 @@ import dev.noyzone99.flowlauncher.domain.model.AppShortcut
 import dev.noyzone99.flowlauncher.domain.model.Folder
 import dev.noyzone99.flowlauncher.domain.model.LauncherNode
 import dev.noyzone99.flowlauncher.domain.model.MAX_FAVORITES
-import dev.noyzone99.flowlauncher.domain.model.MAX_FLOW_SIBLINGS
 import java.util.UUID
 
 /** First contents of Home and Flow, built only from the apps that are really installed. */
@@ -61,11 +60,11 @@ class SuggestedContent(private val context: Context, private val catalog: Catalo
         )
         // Known apps first for every group, so a generic category never takes them away.
         val known = groups.map { group ->
-            group.packages.mapNotNull(::app).filter(used::add).take(MAX_FLOW_SIBLINGS)
+            group.packages.mapNotNull(::app).filter(used::add).take(SUGGESTED_APPS)
         }
         return groups.zip(known).mapNotNull { (group, apps) ->
             val extra = ownApps.filter { group.category != null && it.category == group.category && it !in used }
-                .take(MAX_FLOW_SIBLINGS - apps.size)
+                .take(SUGGESTED_APPS - apps.size)
             used += extra
             val children = (apps + extra).map { AppShortcut(it.key) }
             when (children.size) {
@@ -74,6 +73,11 @@ class SuggestedContent(private val context: Context, private val catalog: Catalo
                 else -> Folder(UUID.randomUUID().toString(), context.getString(group.name), children)
             }
         }
+    }
+
+    private companion object {
+        /** Apps of a suggested branch: the rest of the room is for the user. */
+        const val SUGGESTED_APPS = 6
     }
 
     private class Group(val name: Int, val category: Int?, vararg val packages: String?)
