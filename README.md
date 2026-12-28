@@ -50,9 +50,9 @@ You can chain all of that in a single touch, or do it one gesture at a time. You
 - A practice mode to try the Flow without opening anything
 
 **The Flow**
-- Up to 6 items per level, with branches inside branches
+- Up to 10 items per level, with branches inside branches
 - Your 5 most recent apps, shown while the Flow is open
-- A drag and drop editor: drop an app on another one and you have a branch
+- A drag and drop editor, right on the branches or on a grid: drop an app on another one and you have a branch
 
 **The home screen**
 - A single page, no endless swiping
