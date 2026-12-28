@@ -79,5 +79,15 @@ object Arcs {
         }
     }
 
+    /**
+     * Fan split in two arcs, one [row] above the other, with the siblings alternating between them:
+     * the order across the display stays the same. The one closest to the hand is on the higher arc.
+     */
+    fun staggered(count: Int, width: Float, top: Float, bottom: Float, hand: Hand, margin: Float, row: Float): List<Offset> =
+        fan(count, width, top + row, bottom, hand, margin).mapIndexed { index, center ->
+            val fromHand = if (hand == Hand.Right) count - 1 - index else index
+            if (fromHand % 2 == 0) center - Offset(0f, row) else center
+        }
+
     private const val SAMPLES = 160
 }

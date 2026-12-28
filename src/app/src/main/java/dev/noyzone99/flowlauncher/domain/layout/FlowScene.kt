@@ -7,6 +7,7 @@ import dev.noyzone99.flowlauncher.domain.gesture.toRad
 import dev.noyzone99.flowlauncher.domain.model.Folder
 import dev.noyzone99.flowlauncher.domain.model.Hand
 import dev.noyzone99.flowlauncher.domain.model.LauncherNode
+import dev.noyzone99.flowlauncher.domain.model.MAX_FLOW_SIBLINGS
 import dev.noyzone99.flowlauncher.domain.model.NodeTree
 import kotlin.math.abs
 import kotlin.math.cos
@@ -221,6 +222,10 @@ class FlowScene private constructor(
         private const val HUB_GAP = 0.15f
         private const val SEED_RADIUS = 31f
 
+        /** Room for a label, and the space wanted between two elements on different arcs. */
+        private const val LABEL_WIDTH = 72f
+        private const val STAGGER_GAP = 2f
+
         private val SceneNode.Role.selectable
             get() = this == SceneNode.Role.Root || this == SceneNode.Role.Leaf
 
@@ -231,22 +236,50 @@ class FlowScene private constructor(
         /** Tips of the branched seed, tilted towards the area where the first level appears. */
         fun seedOffsets(count: Int, hand: Hand, radius: Float = SEED_RADIUS): List<Offset> {
             val middle = if (hand == Hand.Left) -45f else -135f
-            val spread = if (count <= 1) 0f else 86f
+            val crowded = count > MAX_FLOW_SIBLINGS
+            val spread = if (count <= 1) 0f else if (crowded) 100f else 86f
+            val length = if (crowded) radius * 1.1f else radius
             return List(count) { index ->
                 val angle = (middle + if (count <= 1) 0f else index * spread / (count - 1) - spread / 2f).toRad()
-                Offset(cos(angle) * radius, sin(angle) * radius)
+                Offset(cos(angle) * length, sin(angle) * length)
             }
+        }
+
+        /** Centers of a level. Its labels do not fit on a single arc beyond [MAX_FLOW_SIBLINGS]. */
+        private fun centers(count: Int, viewport: FlowViewport, top: Float, bottom: Float, margin: Float): List<Offset> {
+            if (count <= MAX_FLOW_SIBLINGS) return Arcs.fan(count, viewport.width, top, bottom, viewport.hand, margin)
+            // The two arcs are as close as the elements allow, or at the distance that keeps them furthest apart.
+            var best = emptyList<Offset>()
+            var most = Float.NEGATIVE_INFINITY
+            var row = 0f
+            while (row <= bottom - top) {
+                val arcs = Arcs.staggered(count, viewport.width, top, bottom, viewport.hand, margin, row)
+                val gap = gap(arcs, viewport.nodeHeight)
+                if (gap > most) { best = arcs; most = gap }
+                if (gap >= STAGGER_GAP) break
+                row += 4f
+            }
+            return best
+        }
+
+        /** Smallest space between two elements with their labels, negative when they overlap. */
+        private fun gap(centers: List<Offset>, height: Float): Float {
+            var smallest = Float.POSITIVE_INFINITY
+            for (i in centers.indices) for (j in 0 until i) {
+                val away = centers[i] - centers[j]
+                smallest = minOf(smallest, maxOf(abs(away.x) - LABEL_WIDTH, abs(away.y) - height))
+            }
+            return smallest
         }
 
         fun build(roots: List<LauncherNode>, path: List<String>, viewport: FlowViewport): FlowScene {
             val span = maxOf(210f, viewport.origin.y - viewport.top)
             val margin = viewport.iconSize / 2f + 13f
-            val rootCenters = Arcs.fan(
+            val rootCenters = centers(
                 roots.size,
-                viewport.width,
+                viewport,
                 top = viewport.origin.y - span * 0.50f,
                 bottom = viewport.origin.y - span * 0.18f,
-                hand = viewport.hand,
                 margin = margin,
             )
             val rootNodes = roots.mapIndexed { i, node -> SceneNode(node, 0, i, SceneNode.Role.Root, rootCenters[i]) }
@@ -264,7 +297,7 @@ class FlowScene private constructor(
                 // Deeper levels leave space for the trunk, but keep the same shape.
                 val limit = trunkCenter.y - viewport.nodeHeight * 1.25f
                 val arch = (limit - first).coerceIn(20f, 210f)
-                val centers = Arcs.fan(folder.children.size, viewport.width, first, first + arch, viewport.hand, margin)
+                val centers = centers(folder.children.size, viewport, first, first + arch, margin)
                 return folder.children.mapIndexed { i, node -> SceneNode(node, depth, i, role, centers[i]) }
             }
 
