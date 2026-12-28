@@ -16,8 +16,8 @@ android {
         applicationId = "dev.noyzone99.flowlauncher"
         minSdk = 31
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.1.3"
+        versionCode = 19
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
