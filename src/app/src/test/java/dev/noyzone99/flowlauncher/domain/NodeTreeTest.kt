@@ -79,6 +79,12 @@ class NodeTreeTest {
     }
 
     @Test
+    fun aFlowFilledDuringTheExperimentIsNeverCut() {
+        val config = LauncherConfig(flow = apps(8))
+        assertEquals(8, config.sanitized().flow.size)
+    }
+
+    @Test
     fun foldersThatAreTooLargeSpillIntoANestedOne() {
         val clean = NodeTree.sanitize(listOf(Folder("f", "Big", apps(20))), TreeLimits.Home)
         val first = clean.single() as Folder

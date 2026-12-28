@@ -60,6 +60,8 @@ data class LauncherPreferences(
     /** A swipe down on the Home opens the notifications. */
     val swipeDownShade: Boolean = true,
     val haptics: Boolean = true,
+    /** Experimental: more elements on every level of the Flow, edited in place like the favorites. */
+    val wideFlow: Boolean = false,
     val setupCompleted: Boolean = false,
 ) {
     fun sanitized() = copy(
@@ -96,7 +98,8 @@ data class LauncherConfig(
                 TreeLimits.Home.copy(root = Int.MAX_VALUE),
             ).filterIsInstance<Folder>().filter { parked -> home.favorites.none { it.key == parked.key } },
         ),
-        flow = NodeTree.sanitize(flow, TreeLimits.Flow),
+        // Always the widest: turning the experiment off must not lose anything.
+        flow = NodeTree.sanitize(flow, TreeLimits.WideFlow),
         widgets = WidgetGrid.sanitize(widgets),
         clock = clock.sanitized(),
         recents = recents.distinct().take(MAX_RECENTS),

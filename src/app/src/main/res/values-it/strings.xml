@@ -220,6 +220,8 @@
     <string name="settings_practice_text">Esercitati senza aprire alcuna app</string>
     <string name="settings_hand">Mano dominante</string>
     <string name="settings_calibration">Calibrazione gesture</string>
+    <string name="settings_wide_flow">Flow esteso (sperimentale)</string>
+    <string name="settings_wide_flow_text">Fino a 8 elementi per livello, da modificare sul posto come i preferiti: tieni premuto per iniziare</string>
     <string name="calibration_default">Gesture e posizione delle app predefinite. Adattale al tuo pollice</string>
     <string name="calibration_personal">Gesture e posizione delle app adattate al tuo pollice</string>
     <string name="settings_shade">Apri le notifiche</string>

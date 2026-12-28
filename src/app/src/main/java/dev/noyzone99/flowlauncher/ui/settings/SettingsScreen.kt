@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.SwipeDown
@@ -176,6 +177,9 @@ fun SettingsScreen(
                     onEditor(LauncherTree.Flow)
                 }
                 link(Icons.Rounded.TouchApp, resources.getString(R.string.settings_practice), resources.getString(R.string.settings_practice_text), onPractice)
+                switch(Icons.Rounded.Science, resources.getString(R.string.settings_wide_flow), resources.getString(R.string.settings_wide_flow_text), preferences.wideFlow) { value ->
+                    change { it.copy(wideFlow = value) }
+                }
             }
             SettingsGroup(stringResource(R.string.section_gestures)) {
                 link(

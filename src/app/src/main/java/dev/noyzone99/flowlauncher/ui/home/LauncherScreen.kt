@@ -404,7 +404,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
                     labelColor = palette.content,
                     labelShadow = palette.shadow,
                     editing = mode == HomeMode.EditFavorites,
-                    nestedLimit = LauncherTree.Home.limits.nested,
+                    nestedLimit = TreeLimits.Home.nested,
                     enabled = mode != HomeMode.EditWidgets,
                     selectedKey = selectedKey.takeIf { mode == HomeMode.EditFavorites },
                     actions = NodeActions(

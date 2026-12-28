@@ -90,7 +90,9 @@ fun TreeEditorScreen(tree: LauncherTree, config: LauncherConfig, onBack: () -> U
     val folders = NodeTree.foldersOn(roots, requested)
     val path = folders.map { it.id }
     val level = folders.lastOrNull()?.children ?: roots
-    val limit = tree.limits.at(path.size)
+    val limits = tree.limits(config)
+    // A level filled during the experiment keeps what it has.
+    val limit = maxOf(limits.at(path.size), level.size)
     val title = folders.lastOrNull()?.name ?: stringResource(if (tree == LauncherTree.Home) R.string.edit_home else R.string.edit_flow)
 
     var adding by remember { mutableStateOf(false) }
@@ -99,7 +101,7 @@ fun TreeEditorScreen(tree: LauncherTree, config: LauncherConfig, onBack: () -> U
     val moveOut = remember { MoveOutTarget() }
     moveOut.allowed = path.isEmpty() ||
         folders.last().children.size == 1 ||
-        (folders.getOrNull(folders.size - 2)?.children ?: roots).size < tree.limits.at(path.size - 1)
+        (folders.getOrNull(folders.size - 2)?.children ?: roots).size < limits.at(path.size - 1)
 
     fun edit(edit: NodeEdit): Boolean = services.trees.apply(tree, path, edit).also { accepted ->
         if (!accepted) {
@@ -191,7 +193,7 @@ fun TreeEditorScreen(tree: LauncherTree, config: LauncherConfig, onBack: () -> U
                             NodeGrid(
                                 nodes = nodes,
                                 editing = true,
-                                nestedLimit = tree.limits.nested,
+                                nestedLimit = limits.nested,
                                 actions = editorActions(
                                     onOpen = { requested = path + it.id },
                                     onEdit = ::edit,

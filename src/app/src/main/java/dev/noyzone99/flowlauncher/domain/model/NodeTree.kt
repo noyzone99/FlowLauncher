@@ -2,16 +2,20 @@ package dev.noyzone99.flowlauncher.domain.model
 
 const val MAX_FAVORITES = 8
 const val MAX_FLOW_SIBLINGS = 6
+const val MAX_WIDE_FLOW_SIBLINGS = 8
 const val MAX_RECENTS = 5
 const val MAX_FOLDER_NAME = 24
 
-/** Capacity of a tree. A folder of the Home holds as much as the Home itself, every Flow level six elements. */
+/** Capacity of a tree. A folder of the Home holds as much as the Home itself, and every Flow level the same. */
 data class TreeLimits(val root: Int, val nested: Int) {
     fun at(depth: Int) = if (depth == 0) root else nested
 
     companion object {
         val Home = TreeLimits(root = MAX_FAVORITES, nested = MAX_FAVORITES)
         val Flow = TreeLimits(root = MAX_FLOW_SIBLINGS, nested = MAX_FLOW_SIBLINGS)
+
+        /** Experimental. */
+        val WideFlow = TreeLimits(root = MAX_WIDE_FLOW_SIBLINGS, nested = MAX_WIDE_FLOW_SIBLINGS)
     }
 }
 

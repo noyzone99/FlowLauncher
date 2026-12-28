@@ -231,6 +231,8 @@
     <string name="settings_practice_text">Practice without opening any app</string>
     <string name="settings_hand">Dominant hand</string>
     <string name="settings_calibration">Gesture calibration</string>
+    <string name="settings_wide_flow">Extended Flow (experimental)</string>
+    <string name="settings_wide_flow_text">Up to 8 elements per level, edited in place like the favorites: hold one to begin</string>
     <string name="calibration_default">Default gestures and position of the apps. Adapt them to your thumb</string>
     <string name="calibration_personal">Gestures and position of the apps adapted to your thumb</string>
     <string name="settings_shade">Open notifications</string>
