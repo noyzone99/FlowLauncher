@@ -236,7 +236,7 @@ fun LauncherScreen(config: LauncherConfig, requests: Flow<HomeRequest>) {
         drawer.hide()
     }
 
-    fun openSettings() = SystemIntents.start(context, Intent(context, SettingsActivity::class.java))
+    fun openSettings() = SystemIntents.start(context, SettingsActivity.main(context))
 
     fun edit(path: List<String>, edit: NodeEdit): Boolean {
         val accepted = services.trees.apply(LauncherTree.Home, path, edit)

@@ -65,9 +65,12 @@ class SettingsActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_TREE = "dev.noyzone99.flowlauncher.TREE"
 
+        /** The settings from their first screen, whatever was left open in them. */
+        fun main(context: Context): Intent =
+            Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+
         /** Opens the editor of [tree] alone: going back returns to the Home. */
-        fun editor(context: Context, tree: LauncherTree): Intent =
-            Intent(context, SettingsActivity::class.java).putExtra(EXTRA_TREE, tree.name)
+        fun editor(context: Context, tree: LauncherTree): Intent = main(context).putExtra(EXTRA_TREE, tree.name)
     }
 }
 
