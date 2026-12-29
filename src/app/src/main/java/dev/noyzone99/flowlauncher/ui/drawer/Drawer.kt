@@ -79,7 +79,7 @@ import dev.noyzone99.flowlauncher.ui.theme.LocalPanelShadow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/** Complete list of the installed apps, with search at the bottom and an alphabetical index. */
+/** Complete list of the installed apps, with an alphabetical index and the search and its results at the bottom. */
 @Composable
 fun Drawer(
     state: DrawerState,
@@ -98,7 +98,7 @@ fun Drawer(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val apps = remember(catalog, query) { catalog.apps.filter { it.matches(query) } }
+    val apps = remember(catalog, query) { catalog.search(query) }
     val sections = remember(apps) { apps.map { it.section }.distinct() }
 
     LaunchedEffect(state.open) {
@@ -150,6 +150,8 @@ fun Drawer(
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize(),
+                    // The best result is the closest to the thumb, right above the search.
+                    reverseLayout = query.isNotBlank(),
                     contentPadding = PaddingValues(
                         start = if (right) 12.dp else 12.dp + rail,
                         end = if (right) 12.dp + rail else 12.dp,
