@@ -11,6 +11,7 @@ import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
 import dev.noyzone99.flowlauncher.domain.model.AppKey
+import dev.noyzone99.flowlauncher.domain.search.Relevance
 import java.text.Collator
 import java.text.Normalizer
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +42,9 @@ data class AppInfo(
     val section: Char = searchText.firstOrNull()?.uppercaseChar()?.takeIf { it in 'A'..'Z' } ?: '#'
 
     fun matches(query: String): Boolean = query.isBlank() || query.normalizedForSearch().trim() in searchText
+
+    /** [query] is already normalized. */
+    internal fun relevance(query: String): Relevance? = Relevance.of(searchText, query)
 }
 
 /** Immutable snapshot: a new instance is published at every change, even when only an icon differs. */
@@ -48,6 +52,13 @@ class Catalog(val apps: List<AppInfo>) {
     private val byKey = apps.associateBy { it.key }
     operator fun get(key: AppKey): AppInfo? = byKey[key]
     operator fun contains(key: AppKey): Boolean = key in byKey
+
+    /** Matching apps from the most relevant, alphabetical at equal relevance; all of them without a query. */
+    fun search(query: String): List<AppInfo> {
+        val text = query.normalizedForSearch().trim()
+        if (text.isEmpty()) return apps
+        return apps.mapNotNull { app -> app.relevance(text)?.let { app to it } }.sortedBy { it.second }.map { it.first }
+    }
 }
 
 /** Launchable activities of every accessible profile, kept up to date with package changes. */
