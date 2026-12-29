@@ -62,7 +62,7 @@ You can chain all of that in a single touch, or do it one gesture at a time. You
 - Swipe down for the notifications, if you like
 
 **All your apps**
-- Swipe up for the full list, with the search box at the bottom
+- Swipe up for the full list, with the search box at the bottom, the best match right above it
 - Alphabetical index on the side of your thumb
 
 **Looks**
